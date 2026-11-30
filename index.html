@@ -30,6 +30,7 @@
         <nav class="home-nav" aria-label="Primary">
           <a class="home-link" href="#/new">New Ticket</a>
           <a class="home-link" href="#/community">View Community</a>
+          <a class="home-link" href="#/print">Print Ticket</a>
         </nav>
       </section>
 
@@ -40,253 +41,185 @@
         </div>
 
         <form id="ticket-form" class="ticket-form" autocomplete="off">
+          <div class="ticket-create">
+          <div class="ticket-column">
           <article
             class="ticket ticket-editor"
             id="ticket-preview"
             style="--ombre-start: #e9ca30; --ombre-end: #e4451a"
           >
-            <div class="ticket-face" aria-hidden="true"></div>
-            <div class="ticket-stub">
-              <div class="ticket-qr" id="editor-qr" aria-hidden="true">
-                <div data-qr></div>
-              </div>
-              <label class="ticket-place">
-                <span class="sr-only">Place</span>
-                <input
-                  id="place-stub"
-                  name="place"
-                  type="text"
-                  maxlength="12"
-                  placeholder="PLACE"
-                  required
-                  spellcheck="false"
-                  autocapitalize="characters"
-                />
-              </label>
-              <label class="ticket-meta-field">
-                <span>Date</span>
-                <div class="ticket-date-input" id="date-stub">
-                  <input
-                    data-date="mm"
-                    type="text"
-                    inputmode="numeric"
-                    maxlength="2"
-                    size="2"
-                    placeholder="MM"
-                    autocomplete="off"
-                    spellcheck="false"
-                    aria-label="Month"
-                  />
-                  <span aria-hidden="true">/</span>
-                  <input
-                    data-date="dd"
-                    type="text"
-                    inputmode="numeric"
-                    maxlength="2"
-                    size="2"
-                    placeholder="DD"
-                    autocomplete="off"
-                    spellcheck="false"
-                    aria-label="Day"
-                  />
-                  <span aria-hidden="true">/</span>
-                  <input
-                    data-date="year"
-                    type="text"
-                    inputmode="numeric"
-                    maxlength="4"
-                    size="4"
-                    placeholder="YEAR"
-                    autocomplete="off"
-                    spellcheck="false"
-                    aria-label="Year"
-                  />
+            <div class="ticket-sheet">
+              <div class="ticket-head">
+                <div class="ticket-qr" id="editor-qr" aria-hidden="true">
+                  <div data-qr></div>
                 </div>
-              </label>
-              <label class="ticket-meta-field">
-                <span>Passenger</span>
-                <input
-                  id="passenger-stub"
-                  class="ticket-passenger-input"
-                  name="passenger"
-                  type="text"
-                  maxlength="22"
-                  placeholder="NAME"
-                  required
-                  spellcheck="false"
-                  autocapitalize="characters"
-                />
-              </label>
-            </div>
-
-            <div class="ticket-main">
-              <div class="ticket-main-copy">
                 <label class="ticket-place">
                   <span class="sr-only">Place</span>
                   <input
-                    id="place-main"
+                    id="place-stub"
+                    name="place"
                     type="text"
                     maxlength="12"
                     placeholder="PLACE"
-                    spellcheck="false"
-                    tabindex="-1"
-                    autocapitalize="characters"
-                  />
-                </label>
-                <label class="ticket-meta-field">
-                  <span>Date</span>
-                  <div class="ticket-date-input" id="date-main">
-                    <input
-                      data-date="mm"
-                      type="text"
-                      inputmode="numeric"
-                      maxlength="2"
-                      size="2"
-                      placeholder="MM"
-                      autocomplete="off"
-                      spellcheck="false"
-                      tabindex="-1"
-                      aria-label="Month"
-                    />
-                    <span aria-hidden="true">/</span>
-                    <input
-                      data-date="dd"
-                      type="text"
-                      inputmode="numeric"
-                      maxlength="2"
-                      size="2"
-                      placeholder="DD"
-                      autocomplete="off"
-                      spellcheck="false"
-                      tabindex="-1"
-                      aria-label="Day"
-                    />
-                    <span aria-hidden="true">/</span>
-                    <input
-                      data-date="year"
-                      type="text"
-                      inputmode="numeric"
-                      maxlength="4"
-                      size="4"
-                      placeholder="YEAR"
-                      autocomplete="off"
-                      spellcheck="false"
-                      tabindex="-1"
-                      aria-label="Year"
-                    />
-                  </div>
-                </label>
-                <label class="ticket-meta-field">
-                  <span>Passenger</span>
-                  <input
-                    id="passenger-main"
-                    class="ticket-passenger-input"
-                    type="text"
-                    maxlength="22"
-                    placeholder="NAME"
-                    spellcheck="false"
-                    tabindex="-1"
-                    autocapitalize="characters"
-                  />
-                </label>
-              </div>
-              <div class="ticket-write">
-                <label class="ticket-write-field">
-                  <span class="sr-only">Your memory</span>
-                  <textarea
-                    id="ticket-memory"
-                    name="memory"
-                    rows="8"
-                    maxlength="480"
                     required
-                    placeholder="Write your memory here"
-                  ></textarea>
+                    spellcheck="false"
+                    autocapitalize="characters"
+                  />
                 </label>
+                <div class="ticket-meta">
+                  <label class="ticket-meta-field">
+                    <span>Date</span>
+                    <div class="ticket-date-input" id="date-stub">
+                      <input
+                        data-date="mm"
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="2"
+                        size="2"
+                        placeholder="MM"
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-label="Month"
+                      />
+                      <span aria-hidden="true">/</span>
+                      <input
+                        data-date="dd"
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="2"
+                        size="2"
+                        placeholder="DD"
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-label="Day"
+                      />
+                      <span aria-hidden="true">/</span>
+                      <input
+                        data-date="year"
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="4"
+                        size="4"
+                        placeholder="YEAR"
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-label="Year"
+                      />
+                    </div>
+                  </label>
+                  <label class="ticket-meta-field">
+                    <span>Passenger</span>
+                    <input
+                      id="passenger-stub"
+                      class="ticket-passenger-input"
+                      name="passenger"
+                      type="text"
+                      maxlength="22"
+                      placeholder="NAME"
+                      required
+                      spellcheck="false"
+                      autocapitalize="characters"
+                    />
+                  </label>
+                </div>
               </div>
+              <div class="ticket-body">
+                <div class="design-pattern-slot" data-design-pattern></div>
+                <button type="button" class="design-add" data-add-design>
+                  <span class="design-label">add design</span>
+                  <span class="design-plus" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+            <div class="ticket-mirrors" hidden>
+              <input
+                id="place-main"
+                type="text"
+                maxlength="12"
+                placeholder="PLACE"
+                spellcheck="false"
+                tabindex="-1"
+                autocapitalize="characters"
+              />
+              <div class="ticket-date-input" id="date-main">
+                <input
+                  data-date="mm"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="2"
+                  size="2"
+                  placeholder="MM"
+                  autocomplete="off"
+                  spellcheck="false"
+                  tabindex="-1"
+                  aria-label="Month"
+                />
+                <span aria-hidden="true">/</span>
+                <input
+                  data-date="dd"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="2"
+                  size="2"
+                  placeholder="DD"
+                  autocomplete="off"
+                  spellcheck="false"
+                  tabindex="-1"
+                  aria-label="Day"
+                />
+                <span aria-hidden="true">/</span>
+                <input
+                  data-date="year"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="4"
+                  size="4"
+                  placeholder="YEAR"
+                  autocomplete="off"
+                  spellcheck="false"
+                  tabindex="-1"
+                  aria-label="Year"
+                />
+              </div>
+              <input
+                id="passenger-main"
+                class="ticket-passenger-input"
+                type="text"
+                maxlength="22"
+                placeholder="NAME"
+                spellcheck="false"
+                tabindex="-1"
+                autocapitalize="characters"
+              />
             </div>
           </article>
+          <button type="button" class="edit-design" data-edit-design hidden>edit design</button>
+          </div>
 
-          <div class="ticket-tools">
-            <div class="ticket-tools-start">
-            <div class="cmyk-triggers">
-              <fieldset class="cmyk-group" id="cmyk-start">
-                <legend class="sr-only">From</legend>
-                <button
-                  type="button"
-                  class="cmyk-circle"
-                  data-trigger
-                  aria-label="From color"
-                  aria-expanded="false"
-                ></button>
-                <span class="cmyk-circle-label">From</span>
-                <div class="cmyk-popover" data-popover>
-                  <div class="cmyk-graph">
-                    <div class="cmyk-sv-wrap">
-                      <canvas data-sv width="260" height="168"></canvas>
-                      <span class="cmyk-sv-cursor" data-sv-cursor></span>
-                    </div>
-                    <div class="cmyk-hue-wrap">
-                      <canvas data-hue width="18" height="168"></canvas>
-                      <span class="cmyk-hue-cursor" data-hue-cursor></span>
-                    </div>
-                  </div>
-                  <p class="cmyk-readout" data-readout></p>
-                </div>
-              </fieldset>
-
-              <fieldset class="cmyk-group" id="cmyk-end">
-                <legend class="sr-only">To</legend>
-                <button
-                  type="button"
-                  class="cmyk-circle"
-                  data-trigger
-                  aria-label="To color"
-                  aria-expanded="false"
-                ></button>
-                <span class="cmyk-circle-label">To</span>
-                <div class="cmyk-popover" data-popover>
-                  <div class="cmyk-graph">
-                    <div class="cmyk-sv-wrap">
-                      <canvas data-sv width="260" height="168"></canvas>
-                      <span class="cmyk-sv-cursor" data-sv-cursor></span>
-                    </div>
-                    <div class="cmyk-hue-wrap">
-                      <canvas data-hue width="18" height="168"></canvas>
-                      <span class="cmyk-hue-cursor" data-hue-cursor></span>
-                    </div>
-                  </div>
-                  <p class="cmyk-readout" data-readout></p>
-                </div>
-              </fieldset>
-
-              <fieldset class="cmyk-group" id="cmyk-type">
-                <legend class="sr-only">Type</legend>
-                <button
-                  type="button"
-                  class="cmyk-circle"
-                  data-trigger
-                  aria-label="Type color"
-                  aria-expanded="false"
-                  style="--swatch: #000000"
-                ></button>
-                <span class="cmyk-circle-label">Type</span>
-                <div class="cmyk-popover" data-popover>
-                  <div class="cmyk-graph">
-                    <div class="cmyk-sv-wrap">
-                      <canvas data-sv width="260" height="168"></canvas>
-                      <span class="cmyk-sv-cursor" data-sv-cursor></span>
-                    </div>
-                    <div class="cmyk-hue-wrap">
-                      <canvas data-hue width="18" height="168"></canvas>
-                      <span class="cmyk-hue-cursor" data-hue-cursor></span>
-                    </div>
-                  </div>
-                  <p class="cmyk-readout" data-readout></p>
-                </div>
-              </fieldset>
+          <aside class="scan-side">
+            <p class="scan-note">this is what it looks like when you scan the qr code!</p>
+            <div class="scan-add">
+              <button type="button" data-scan-text>add text</button>
+              <button type="button" data-scan-voice>add voice memo</button>
+              <button type="button" data-scan-image>add image</button>
+              <input data-scan-file type="file" accept="image/*" hidden multiple />
             </div>
-            <a class="media-link" id="add-media" href="#/m/">Add Media</a>
-            </div>
+            <p class="scan-status" data-scan-status hidden></p>
+            <article class="scan-card">
+              <h2 class="scan-place is-empty" data-scan-place>PLACE</h2>
+              <div class="scan-meta">
+                <div class="scan-field">
+                  <span>Date</span>
+                  <p class="is-empty" data-scan-date>MM/DD/YEAR</p>
+                </div>
+                <div class="scan-field">
+                  <span>Passenger</span>
+                  <p class="is-empty" data-scan-passenger>NAME</p>
+                </div>
+              </div>
+              <div class="scan-body" data-scan-body></div>
+            </article>
+          </aside>
           </div>
         </form>
       </section>
@@ -307,9 +240,64 @@
         </div>
       </section>
 
+      <section id="print" class="view view-print" data-view="print" hidden>
+        <a class="back-link community-home" href="#/">Home</a>
+        <h1 class="community-title">Print Ticket</h1>
+        <div id="print-grid" class="print-grid"></div>
+      </section>
+
       <section id="ticket-view" class="view view-ticket" data-view="ticket" hidden>
         <a class="back-link" href="#/community">Back</a>
         <div id="ticket-full" class="ticket-full"></div>
+      </section>
+
+      <section id="design" class="view view-design" data-view="design" hidden>
+        <div class="page-top">
+          <a class="back-link" href="#/new">Back</a>
+          <button type="button" class="submit-link" data-design-done>Done</button>
+        </div>
+        <p class="design-note">create a symbol that represents this memory using modular shapes.</p>
+        <div class="design-workspace">
+          <div class="design-editor-col">
+            <div class="design-tools">
+              <button type="button" data-shape="square" aria-label="square">
+                <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="8" width="32" height="32" fill="currentColor"/></svg>
+                <span>square</span>
+              </button>
+              <button type="button" data-shape="circle" aria-label="circle">
+                <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="16" fill="currentColor"/></svg>
+                <span>circle</span>
+              </button>
+              <button type="button" data-shape="triangle" aria-label="triangle">
+                <svg viewBox="0 0 48 48" aria-hidden="true"><polygon points="24,7 42,40 6,40" fill="currentColor"/></svg>
+                <span>triangle</span>
+              </button>
+              <button type="button" data-shape="ellipse" aria-label="ellipse">
+                <svg viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="24" rx="18" ry="11" fill="currentColor"/></svg>
+                <span>ellipse</span>
+              </button>
+              <button type="button" data-shape="rectangle" aria-label="rectangle">
+                <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="16" width="40" height="16" fill="currentColor"/></svg>
+                <span>rectangle</span>
+              </button>
+              <button type="button" data-shape-remove>remove</button>
+            </div>
+            <div class="design-stage">
+              <svg class="design-board" data-design-board viewBox="0 0 400 400" role="img" aria-label="Symbol canvas"></svg>
+            </div>
+          </div>
+          <aside class="design-examples" aria-label="Choose symbol or pattern">
+            <button type="button" class="design-choice" data-design-choice="symbol" aria-pressed="false">
+              <span class="design-example-frame" data-design-symbol></span>
+              <span class="design-choice-label">symbol</span>
+            </button>
+            <button type="button" class="design-choice is-selected" data-design-choice="pattern" aria-pressed="true">
+              <span class="design-example-frame" data-design-example></span>
+              <span class="design-choice-label">pattern</span>
+            </button>
+          </aside>
+        </div>
+        <div class="design-ghost" data-design-ghost hidden></div>
       </section>
 
       <section id="memory" class="view view-memory" data-view="memory" hidden>
@@ -317,24 +305,32 @@
           <a class="back-link" data-memory-back href="#/new">Back</a>
           <button type="button" class="memory-save" data-memory-save>Save</button>
         </div>
-        <header class="memory-header">
-          <h1 data-memory-title>Memory</h1>
-          <p class="memory-meta" data-memory-meta></p>
-        </header>
-
         <p class="memory-note" data-edit-only>
           these extra media attachments on this page can be viewed when scanning the qr code on your ticket!
         </p>
-
         <nav class="memory-add" data-edit-only>
           <button type="button" data-add-text>add text</button>
           <button type="button" data-add-voice>add voice memo</button>
           <button type="button" data-add-file>add attachment</button>
           <input data-file-input type="file" hidden multiple />
         </nav>
-
         <p class="memory-status" data-memory-status hidden></p>
-        <div class="memory-list" data-memory-list></div>
+        <div class="memory-card">
+          <header class="memory-header">
+            <h1 data-memory-title>Memory</h1>
+            <div class="scan-meta">
+              <div class="scan-field">
+                <span>Date</span>
+                <p data-memory-date>MM/DD/YEAR</p>
+              </div>
+              <div class="scan-field">
+                <span>Passenger</span>
+                <p data-memory-passenger>NAME</p>
+              </div>
+            </div>
+          </header>
+          <div class="memory-list" data-memory-list></div>
+        </div>
         <p class="memory-empty" data-memory-empty hidden>Nothing saved on this ticket yet.</p>
       </section>
     </main>

@@ -1,4 +1,4 @@
-const STORAGE_KEY = "wahsmic-tickets-v3";
+const STORAGE_KEY = "wahsmic-tickets-v4";
 
 const DEFAULT_OMBRE = {
   start: "#e9ca30",
@@ -7,59 +7,14 @@ const DEFAULT_OMBRE = {
 
 const DEFAULT_TYPE_COLOR = "#000000";
 
-const seedTickets = [
-  {
-    id: 1,
-    place: "Kitchen",
-    date: "03/12/2014",
-    passenger: "Maya",
-    memory:
-      "Sitting on the linoleum while someone cooked, not talking, just being in the same room.",
-    ombreStart: "#f6e44a",
-    ombreEnd: "#e4451a",
-    code: "maya2014",
-  },
-  {
-    id: 2,
-    place: "Night",
-    date: "04/02/2019",
-    passenger: "Jonah",
-    memory:
-      "The specific quiet of a car at night when you are not the one driving.",
-    ombreStart: "#7ec8ff",
-    ombreEnd: "#123a8c",
-    code: "jonah2019",
-  },
-  {
-    id: 3,
-    place: "Hallway",
-    date: "05/19/2021",
-    passenger: "Priya",
-    memory:
-      "Calling just to hear a voice, then forgetting what I meant to say.",
-    ombreStart: "#ffb3d4",
-    ombreEnd: "#d10f63",
-    code: "priya2021",
-  },
-  {
-    id: 4,
-    place: "Bus 14",
-    date: "06/08/2018",
-    passenger: "Leo",
-    memory:
-      "Sharing a pair of wired earbuds, pretending the song was for both of us.",
-    ombreStart: "#d7b3ff",
-    ombreEnd: "#5b1a96",
-    code: "leo2018",
-  },
-];
-
 const views = {
   home: document.getElementById("home"),
   new: document.getElementById("new"),
   community: document.getElementById("community"),
   ticket: document.getElementById("ticket-view"),
   memory: document.getElementById("memory"),
+  design: document.getElementById("design"),
+  print: document.getElementById("print"),
 };
 
 const form = document.getElementById("ticket-form");
@@ -71,9 +26,6 @@ const communityNext = document.querySelector("[data-community-next]");
 const COMMUNITY_PAGE_SIZE = 2;
 let communityPage = 0;
 let communityAnimating = false;
-const startGroup = document.getElementById("cmyk-start");
-const endGroup = document.getElementById("cmyk-end");
-const typeGroup = document.getElementById("cmyk-type");
 const editorQr = document.getElementById("editor-qr");
 const addMediaLink = document.getElementById("add-media");
 const memoryView = document.getElementById("memory");
@@ -85,7 +37,6 @@ const dateStub = document.getElementById("date-stub");
 const dateMain = document.getElementById("date-main");
 const passengerStub = document.getElementById("passenger-stub");
 const passengerMain = document.getElementById("passenger-main");
-const memoryInput = document.getElementById("ticket-memory");
 const DATE_KEYS = ["mm", "dd", "year"];
 const DATE_MAX = { mm: 2, dd: 2, year: 4 };
 
@@ -121,19 +72,12 @@ async function loadShareOrigin() {
 function loadTickets() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(seedTickets));
-      return [...seedTickets];
-    }
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || !parsed.length) return [...seedTickets];
-    const tickets = parsed.map(normalizeTicket);
-    if (tickets.some((ticket, index) => ticket.code !== parsed[index]?.code)) {
-      saveTickets(tickets);
-    }
-    return tickets;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(normalizeTicket);
   } catch {
-    return [...seedTickets];
+    return [];
   }
 }
 
@@ -148,6 +92,8 @@ function normalizeTicket(ticket, index) {
     ombreEnd: ticket.ombreEnd || DEFAULT_OMBRE.end,
     typeColor: ticket.typeColor || DEFAULT_TYPE_COLOR,
     code: ticket.code || makeCode(),
+    design: cleanDesign(ticket.design),
+    designMode: ticket.designMode === "symbol" ? "symbol" : "pattern",
   };
 }
 
@@ -180,223 +126,13 @@ function hexToRgb(hex) {
   };
 }
 
-function rgbToHex({ r, g, b }) {
-  return (
-    "#" +
-    [r, g, b]
-      .map((channel) => Math.round(channel).toString(16).padStart(2, "0"))
-      .join("")
-  );
-}
-
-function rgbToCmyk({ r, g, b }) {
-  const red = r / 255;
-  const green = g / 255;
-  const blue = b / 255;
-  const k = 1 - Math.max(red, green, blue);
-  if (k >= 0.999) return { c: 0, m: 0, y: 0, k: 100 };
-  return {
-    c: Math.round(((1 - red - k) / (1 - k)) * 100),
-    m: Math.round(((1 - green - k) / (1 - k)) * 100),
-    y: Math.round(((1 - blue - k) / (1 - k)) * 100),
-    k: Math.round(k * 100),
-  };
-}
-
-function hsvToRgb(h, s, v) {
-  const c = v * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = v - c;
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (h < 60) [r, g, b] = [c, x, 0];
-  else if (h < 120) [r, g, b] = [x, c, 0];
-  else if (h < 180) [r, g, b] = [0, c, x];
-  else if (h < 240) [r, g, b] = [0, x, c];
-  else if (h < 300) [r, g, b] = [x, 0, c];
-  else [r, g, b] = [c, 0, x];
-  return {
-    r: (r + m) * 255,
-    g: (g + m) * 255,
-    b: (b + m) * 255,
-  };
-}
-
-function rgbToHsv({ r, g, b }) {
-  const red = r / 255;
-  const green = g / 255;
-  const blue = b / 255;
-  const max = Math.max(red, green, blue);
-  const min = Math.min(red, green, blue);
-  const d = max - min;
-  let h = 0;
-  if (d !== 0) {
-    if (max === red) h = ((green - blue) / d) % 6;
-    else if (max === green) h = (blue - red) / d + 2;
-    else h = (red - green) / d + 4;
-    h *= 60;
-    if (h < 0) h += 360;
-  }
-  return {
-    h,
-    s: max === 0 ? 0 : d / max,
-    v: max,
-  };
-}
-
-function bindDrag(element, onMove) {
-  const move = (event) => onMove(event);
-  const up = () => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", up);
-  };
-  element.addEventListener("pointerdown", (event) => {
-    event.preventDefault();
-    onMove(event);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  });
-}
-
-function createPicker(group) {
-  const svCanvas = group.querySelector("[data-sv]");
-  const hueCanvas = group.querySelector("[data-hue]");
-  const svCursor = group.querySelector("[data-sv-cursor]");
-  const hueCursor = group.querySelector("[data-hue-cursor]");
-  const readout = group.querySelector("[data-readout]");
-  const trigger = group.querySelector("[data-trigger]");
-  const svCtx = svCanvas.getContext("2d");
-  const hueCtx = hueCanvas.getContext("2d");
-  const state = { h: 40, s: 0.8, v: 0.9 };
-
-  function getHex() {
-    return rgbToHex(hsvToRgb(state.h, state.s, state.v));
-  }
-
-  function drawHue() {
-    const { width: w, height: h } = hueCanvas;
-    const grad = hueCtx.createLinearGradient(0, 0, 0, h);
-    for (let i = 0; i <= 6; i += 1) {
-      const rgb = hsvToRgb(i * 60, 1, 1);
-      grad.addColorStop(i / 6, `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`);
-    }
-    hueCtx.fillStyle = grad;
-    hueCtx.fillRect(0, 0, w, h);
-  }
-
-  function drawSV() {
-    const { width: w, height: h } = svCanvas;
-    const hue = hsvToRgb(state.h, 1, 1);
-    const across = svCtx.createLinearGradient(0, 0, w, 0);
-    across.addColorStop(0, "#ffffff");
-    across.addColorStop(1, `rgb(${hue.r}, ${hue.g}, ${hue.b})`);
-    svCtx.fillStyle = across;
-    svCtx.fillRect(0, 0, w, h);
-    const down = svCtx.createLinearGradient(0, 0, 0, h);
-    down.addColorStop(0, "rgba(0,0,0,0)");
-    down.addColorStop(1, "#000000");
-    svCtx.fillStyle = down;
-    svCtx.fillRect(0, 0, w, h);
-  }
-
-  function updateChrome() {
-    const hex = getHex();
-    const cmyk = rgbToCmyk(hexToRgb(hex));
-    readout.textContent = `C ${cmyk.c}   M ${cmyk.m}   Y ${cmyk.y}   K ${cmyk.k}`;
-    trigger.style.setProperty("--swatch", hex);
-    svCursor.style.left = `${state.s * 100}%`;
-    svCursor.style.top = `${(1 - state.v) * 100}%`;
-    hueCursor.style.top = `${(state.h / 360) * 100}%`;
-  }
-
-  function redraw() {
-    drawSV();
-    updateChrome();
-  }
-
-  function pickSV(event) {
-    const box = svCanvas.getBoundingClientRect();
-    state.s = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-    state.v = Math.min(1, Math.max(0, 1 - (event.clientY - box.top) / box.height));
-    updateChrome();
-    syncTicket();
-  }
-
-  function pickHue(event) {
-    const box = hueCanvas.getBoundingClientRect();
-    state.h = Math.min(359, Math.max(0, ((event.clientY - box.top) / box.height) * 360));
-    redraw();
-    syncTicket();
-  }
-
-  bindDrag(svCanvas, pickSV);
-  bindDrag(hueCanvas, pickHue);
-
-  function showGraph() {
-    requestAnimationFrame(() => {
-      drawHue();
-      redraw();
-    });
-  }
-
-  trigger.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const willOpen = !group.classList.contains("is-open");
-    document.querySelectorAll(".cmyk-group.is-open").forEach((el) => {
-      el.classList.remove("is-open");
-      el.querySelector("[data-trigger]")?.setAttribute("aria-expanded", "false");
-    });
-    group.classList.toggle("is-open", willOpen);
-    trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
-    if (willOpen) showGraph();
-  });
-
-  group.addEventListener("mouseenter", showGraph);
-
-  document.addEventListener("pointerdown", (event) => {
-    if (!group.contains(event.target)) {
-      group.classList.remove("is-open");
-      trigger.setAttribute("aria-expanded", "false");
-    }
-  });
-
-  function setHex(hex) {
-    const hsv = rgbToHsv(hexToRgb(hex));
-    state.h = hsv.h;
-    state.s = hsv.s;
-    state.v = hsv.v;
-    redraw();
-  }
-
-  drawHue();
-  redraw();
-
-  return { getHex, setHex, redraw };
-}
-
-function currentOmbre() {
-  return {
-    start: startPicker.getHex(),
-    end: endPicker.getHex(),
-  };
-}
 
 function syncTicket() {
-  const { start, end } = currentOmbre();
-  const typeColor = typePicker.getHex();
-  preview.style.setProperty("--ombre-start", start);
-  preview.style.setProperty("--ombre-end", end);
-  preview.style.setProperty("--type-color", typeColor);
+  preview.style.setProperty("--ombre-start", DEFAULT_OMBRE.start);
+  preview.style.setProperty("--ombre-end", DEFAULT_OMBRE.end);
+  preview.style.setProperty("--type-color", DEFAULT_TYPE_COLOR);
   const holder = editorQr?.querySelector("[data-qr]");
-  if (holder && qrPixels.has(holder)) tintQr(holder, typeColor);
-}
-
-function applyOmbre(start, end) {
-  startPicker.setHex(start);
-  endPicker.setHex(end);
-  syncTicket();
+  if (holder && qrPixels.has(holder)) tintQr(holder, DEFAULT_TYPE_COLOR);
 }
 
 function tintQr(holder, color) {
@@ -455,30 +191,34 @@ function snapshotEditor() {
     place: placeStub.value.trim().toUpperCase(),
     date: getDateValue(),
     passenger: passengerStub.value.trim().toUpperCase(),
-    memory: memoryInput.value.trim(),
-    ombreStart: currentOmbre().start,
-    ombreEnd: currentOmbre().end,
-    typeColor: typePicker.getHex(),
+    memory: "",
+    ombreStart: DEFAULT_OMBRE.start,
+    ombreEnd: DEFAULT_OMBRE.end,
+    typeColor: DEFAULT_TYPE_COLOR,
+    design: cleanDesign(draftDesign),
+    designMode: draftDesignMode,
   };
 }
 
 function bindAddMedia() {
+  if (!addMediaLink) return;
   addMediaLink.addEventListener("click", () => {
     sessionStorage.setItem(`wahsmic-draft-${editorCode}`, JSON.stringify(snapshotEditor()));
   });
 }
 
 function refreshEditorQr() {
-  addMediaLink.href = `#/m/${editorCode}/edit`;
+  if (addMediaLink) addMediaLink.href = `#/m/${editorCode}/edit`;
   const url = ticketLink(editorCode);
   editorQr.dataset.url = url;
-  paintQr(editorQr.querySelector("[data-qr]"), url, typePicker.getHex());
+  paintQr(editorQr.querySelector("[data-qr]"), url, DEFAULT_TYPE_COLOR);
 }
 
 const memoryEls = {
   back: document.querySelector("[data-memory-back]"),
   title: document.querySelector("[data-memory-title]"),
-  meta: document.querySelector("[data-memory-meta]"),
+  date: document.querySelector("[data-memory-date]"),
+  passenger: document.querySelector("[data-memory-passenger]"),
   addText: document.querySelector("[data-add-text]"),
   addVoice: document.querySelector("[data-add-voice]"),
   addFile: document.querySelector("[data-add-file]"),
@@ -610,8 +350,90 @@ function applyMemoryChrome(ticket) {
   memoryView.style.setProperty("--ombre-start", ticket?.ombreStart || DEFAULT_OMBRE.start);
   memoryView.style.setProperty("--ombre-end", ticket?.ombreEnd || DEFAULT_OMBRE.end);
   memoryView.style.setProperty("--type-color", ticket?.typeColor || DEFAULT_TYPE_COLOR);
-  memoryEls.title.textContent = ticket?.place || "New memory";
-  memoryEls.meta.textContent = [ticket?.passenger, ticket?.date].filter(Boolean).join(" · ");
+  memoryEls.title.textContent = ticket?.place || "PLACE";
+  memoryEls.date.textContent = ticket?.date || "MM/DD/YEAR";
+  memoryEls.passenger.textContent = ticket?.passenger || "NAME";
+  memoryEls.date.classList.toggle("is-empty", !ticket?.date);
+  memoryEls.passenger.classList.toggle("is-empty", !ticket?.passenger);
+  requestAnimationFrame(() => fitPlaceText(memoryEls.title));
+}
+
+function voiceLabel(items, item) {
+  const voices = items.filter((entry) => entry.kind === "voice");
+  return `voice recording ${voices.indexOf(item) + 1}`;
+}
+
+function drawWaveform(canvas, source) {
+  const ctx = canvas.getContext("2d");
+  const bars = 22;
+  const paint = (peaks) => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#000";
+    const gap = 2;
+    const barW = (canvas.width - gap * (bars - 1)) / bars;
+    peaks.forEach((peak, index) => {
+      const height = Math.max(3, peak * canvas.height);
+      ctx.fillRect(index * (barW + gap), (canvas.height - height) / 2, barW, height);
+    });
+  };
+  paint(Array.from({ length: bars }, (_, index) => 0.28 + 0.55 * Math.abs(Math.sin(index * 0.75))));
+  const blobPromise =
+    source instanceof Blob
+      ? Promise.resolve(source)
+      : source
+        ? fetch(source).then((response) => response.blob()).catch(() => null)
+        : Promise.resolve(null);
+  blobPromise.then(async (blob) => {
+    if (!blob?.size || !canvas.isConnected) return;
+    try {
+      const audioCtx = new AudioContext();
+      const buffer = await audioCtx.decodeAudioData(await blob.arrayBuffer());
+      const data = buffer.getChannelData(0);
+      const step = Math.max(1, Math.floor(data.length / bars));
+      const peaks = [];
+      for (let i = 0; i < bars; i += 1) {
+        let max = 0;
+        for (let j = 0; j < step; j += 1) max = Math.max(max, Math.abs(data[i * step + j] || 0));
+        peaks.push(max);
+      }
+      const top = Math.max(...peaks, 0.01);
+      paint(peaks.map((peak) => peak / top));
+      audioCtx.close();
+    } catch {
+      /* keep the placeholder bars */
+    }
+  });
+}
+
+function appendVoicePlayer(row, item, label) {
+  const title = document.createElement("p");
+  title.className = "scan-voice-label";
+  title.textContent = label;
+  const controls = document.createElement("div");
+  controls.className = "scan-voice";
+  const play = document.createElement("button");
+  play.type = "button";
+  play.className = "scan-play";
+  play.setAttribute("aria-label", `Play ${label}`);
+  const audio = document.createElement("audio");
+  audio.src = item.src || (item.blob ? useObjectUrl(item.blob) : "");
+  const wave = document.createElement("canvas");
+  wave.className = "scan-wave";
+  wave.width = 96;
+  wave.height = 64;
+  play.addEventListener("click", () => {
+    if (audio.paused) {
+      audio.play();
+      play.classList.add("is-playing");
+    } else {
+      audio.pause();
+      play.classList.remove("is-playing");
+    }
+  });
+  audio.addEventListener("ended", () => play.classList.remove("is-playing"));
+  drawWaveform(wave, item.blob || item.src);
+  controls.append(play, wave, audio);
+  row.append(title, controls);
 }
 
 function renderMemoryList() {
@@ -638,10 +460,7 @@ function renderMemoryList() {
         row.appendChild(text);
       }
     } else if (item.kind === "voice") {
-      const audio = document.createElement("audio");
-      audio.controls = true;
-      audio.src = item.src || (item.blob ? useObjectUrl(item.blob) : "");
-      row.appendChild(audio);
+      appendVoicePlayer(row, item, voiceLabel(memoryItems, item));
     } else if (item.kind === "file") {
       const href = item.src || (item.blob ? useObjectUrl(item.blob) : "#");
       if ((item.type || "").startsWith("image/")) {
@@ -972,42 +791,404 @@ function bindDateInputs() {
   });
 }
 
+const DESIGN_BOARD = 400;
+let draftDesign = [];
+let draftDesignMode = "pattern";
+let designShapes = [];
+let selectedShapeId = null;
+let designDrag = null;
+
+function cleanDesign(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((shape) => shape && ["square", "circle", "triangle", "ellipse", "rectangle"].includes(shape.type))
+    .map((shape) => ({
+      id: String(shape.id || itemId("s")),
+      type: shape.type,
+      x: Number(shape.x) || DESIGN_BOARD / 2,
+      y: Number(shape.y) || DESIGN_BOARD / 2,
+      w: Math.max(16, Number(shape.w) || 80),
+      h: Math.max(16, Number(shape.h) || 80),
+      rotation: Number(shape.rotation) || 0,
+    }));
+}
+
+function cloneDesignShape(shape) {
+  return { ...shape };
+}
+
+function shapeGeometry(shape, fill) {
+  if (shape.type === "circle" || shape.type === "ellipse") {
+    return `<ellipse data-shape="${shape.id}" cx="0" cy="0" rx="${shape.w / 2}" ry="${shape.h / 2}" fill="${fill}"/>`;
+  }
+  if (shape.type === "triangle") {
+    return `<polygon data-shape="${shape.id}" points="0,${-shape.h / 2} ${shape.w / 2},${shape.h / 2} ${-shape.w / 2},${shape.h / 2}" fill="${fill}"/>`;
+  }
+  return `<rect data-shape="${shape.id}" x="${-shape.w / 2}" y="${-shape.h / 2}" width="${shape.w}" height="${shape.h}" fill="${fill}"/>`;
+}
+
+function designSymbolSvg(shapes) {
+  const cleaned = cleanDesign(shapes);
+  if (!cleaned.length) return "";
+  const marks = cleaned
+    .map(
+      (shape) =>
+        `<g transform="translate(${shape.x} ${shape.y}) rotate(${shape.rotation})">${shapeGeometry(shape, "#fff")}</g>`
+    )
+    .join("");
+  return `<svg class="design-pattern" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${marks}</svg>`;
+}
+
+function designArtSvg(shapes, id, mode) {
+  return mode === "symbol" ? designSymbolSvg(shapes) : designPatternSvg(shapes, id);
+}
+
+function setDesignMode(mode) {
+  draftDesignMode = mode === "symbol" ? "symbol" : "pattern";
+  document.querySelectorAll("[data-design-choice]").forEach((button) => {
+    const selected = button.dataset.designChoice === draftDesignMode;
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-pressed", selected ? "true" : "false");
+  });
+}
+
+function designPatternSvg(shapes, id) {
+  const cleaned = cleanDesign(shapes);
+  if (!cleaned.length) return "";
+  const marks = cleaned
+    .map(
+      (shape) =>
+        `<g transform="translate(${shape.x} ${shape.y}) rotate(${shape.rotation})">${shapeGeometry(shape, "#fff")}</g>`
+    )
+    .join("");
+  return `<svg class="design-pattern" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <pattern id="${id}" width="104" height="104" patternUnits="userSpaceOnUse">
+        <g transform="scale(0.26)">${marks}</g>
+      </pattern>
+    </defs>
+    <rect width="400" height="400" fill="url(#${id})"/>
+  </svg>`;
+}
+
+function renderEditorPattern() {
+  const body = document.querySelector("#ticket-preview .ticket-body");
+  const slot = document.querySelector("[data-design-pattern]");
+  if (!body || !slot) return;
+  const has = draftDesign.length > 0;
+  body.classList.toggle("has-design", has);
+  slot.innerHTML = has ? designArtSvg(draftDesign, "design-editor", draftDesignMode) : "";
+  const edit = document.querySelector("[data-edit-design]");
+  if (edit) edit.hidden = !has;
+}
+
+function boardPoint(event) {
+  const svg = document.querySelector("[data-design-board]");
+  const point = svg.createSVGPoint();
+  point.x = event.clientX;
+  point.y = event.clientY;
+  const matrix = svg.getScreenCTM();
+  if (!matrix) return { x: 0, y: 0 };
+  const local = point.matrixTransform(matrix.inverse());
+  return { x: local.x, y: local.y };
+}
+
+function toLocal(shape, point) {
+  const dx = point.x - shape.x;
+  const dy = point.y - shape.y;
+  const angle = (-(shape.rotation || 0) * Math.PI) / 180;
+  return {
+    x: dx * Math.cos(angle) - dy * Math.sin(angle),
+    y: dx * Math.sin(angle) + dy * Math.cos(angle),
+  };
+}
+
+function renderDesignBoard() {
+  const svg = document.querySelector("[data-design-board]");
+  if (!svg) return;
+  const ordered = [...designShapes].sort((a, b) => (a.id === selectedShapeId) - (b.id === selectedShapeId));
+  let markup = ordered
+    .map((shape) => {
+      const selected = shape.id === selectedShapeId;
+      const handles = selected
+        ? `<rect class="design-bounds" x="${-shape.w / 2}" y="${-shape.h / 2}" width="${shape.w}" height="${shape.h}"/>
+          <line x1="0" y1="${-shape.h / 2}" x2="0" y2="${-shape.h / 2 - 28}" stroke="#fff" stroke-width="1.5"/>
+          <circle data-handle="rotate" cx="0" cy="${-shape.h / 2 - 28}" r="7" fill="#000" stroke="#fff" stroke-width="1.5"/>
+          ${["nw", "ne", "sw", "se"]
+            .map((name) => {
+              const x = name.includes("w") ? -shape.w / 2 : shape.w / 2;
+              const y = name.includes("n") ? -shape.h / 2 : shape.h / 2;
+              return `<rect data-handle="${name}" x="${x - 6}" y="${y - 6}" width="12" height="12" fill="#000" stroke="#fff" stroke-width="1.5"/>`;
+            })
+            .join("")}`
+        : "";
+      return `<g transform="translate(${shape.x} ${shape.y}) rotate(${shape.rotation || 0})">${shapeGeometry(shape, "#fff")}${handles}</g>`;
+    })
+    .join("");
+  svg.innerHTML = markup;
+  renderDesignExamples();
+}
+
+function renderDesignExamples() {
+  const symbol = document.querySelector("[data-design-symbol]");
+  const pattern = document.querySelector("[data-design-example]");
+  if (!symbol || !pattern) return;
+  const marks = designShapes
+    .map(
+      (shape) =>
+        `<g transform="translate(${shape.x} ${shape.y}) rotate(${shape.rotation || 0})">${shapeGeometry(shape, "#fff")}</g>`
+    )
+    .join("");
+  symbol.innerHTML = `<svg viewBox="0 0 400 400" aria-hidden="true">${marks}</svg>`;
+  pattern.innerHTML = designShapes.length ? designPatternSvg(designShapes, "design-live") : "";
+}
+
+function addDesignShape(type, x, y) {
+  const spots = [
+    [120, 130],
+    [280, 130],
+    [200, 280],
+    [120, 280],
+    [280, 280],
+    [200, 130],
+  ];
+  const spot = spots[designShapes.length % spots.length];
+  const sizes = {
+    rectangle: [150, 64],
+    ellipse: [156, 78],
+    triangle: [112, 100],
+  };
+  const [w, h] = sizes[type] || [96, 96];
+  const shape = {
+    id: itemId("s"),
+    type,
+    x: Number.isFinite(x) ? Math.min(DESIGN_BOARD - 24, Math.max(24, x)) : spot[0],
+    y: Number.isFinite(y) ? Math.min(DESIGN_BOARD - 24, Math.max(24, y)) : spot[1],
+    w,
+    h,
+    rotation: 0,
+  };
+  designShapes.push(shape);
+  selectedShapeId = shape.id;
+  renderDesignBoard();
+}
+
+function finishDesign() {
+  draftDesign = cleanDesign(designShapes);
+  location.hash = "#/new";
+}
+
+function bindDesign() {
+  document.querySelector("[data-add-design]")?.addEventListener("click", () => {
+    location.hash = "#/design";
+  });
+  document.querySelector("[data-design-pattern]")?.addEventListener("click", () => {
+    if (!draftDesign.length) return;
+    location.hash = "#/design";
+  });
+  document.querySelector("[data-edit-design]")?.addEventListener("click", () => {
+    if (!draftDesign.length) return;
+    location.hash = "#/design";
+  });
+  document.querySelectorAll("[data-design-choice]").forEach((button) => {
+    button.addEventListener("click", () => setDesignMode(button.dataset.designChoice));
+  });
+  const ghost = document.querySelector("[data-design-ghost]");
+  let paletteDrag = null;
+  const placeGhost = (button, x, y) => {
+    if (!ghost) return;
+    if (ghost.dataset.type !== button.dataset.shape) {
+      ghost.replaceChildren(button.querySelector("svg").cloneNode(true));
+      ghost.dataset.type = button.dataset.shape;
+    }
+    ghost.hidden = false;
+    ghost.style.left = `${x}px`;
+    ghost.style.top = `${y}px`;
+  };
+  const hideGhost = () => {
+    if (!ghost) return;
+    ghost.hidden = true;
+    document.querySelector(".design-stage")?.classList.remove("is-drop");
+  };
+  document.querySelectorAll("[data-shape]").forEach((button) => {
+    button.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      paletteDrag = {
+        type: button.dataset.shape,
+        id: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+      };
+      button.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+  });
+  window.addEventListener("pointermove", (event) => {
+    if (!paletteDrag || event.pointerId !== paletteDrag.id) return;
+    const button = document.querySelector(`[data-shape="${paletteDrag.type}"]`);
+    if (button) placeGhost(button, event.clientX, event.clientY);
+    const board = document.querySelector("[data-design-board]")?.getBoundingClientRect();
+    const inside = board && event.clientX >= board.left && event.clientX <= board.right && event.clientY >= board.top && event.clientY <= board.bottom;
+    document.querySelector(".design-stage")?.classList.toggle("is-drop", Boolean(inside));
+  });
+  window.addEventListener("pointerup", (event) => {
+    if (!paletteDrag || event.pointerId !== paletteDrag.id) return;
+    const drag = paletteDrag;
+    paletteDrag = null;
+    const moved = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 6;
+    const board = document.querySelector("[data-design-board]")?.getBoundingClientRect();
+    const inside = board && event.clientX >= board.left && event.clientX <= board.right && event.clientY >= board.top && event.clientY <= board.bottom;
+    if (inside) {
+      const point = boardPoint(event);
+      addDesignShape(drag.type, point.x, point.y);
+    } else if (!moved) {
+      addDesignShape(drag.type);
+    }
+    hideGhost();
+  });
+  window.addEventListener("pointercancel", () => {
+    hideGhost();
+    paletteDrag = null;
+  });
+  document.querySelector("[data-shape-remove]")?.addEventListener("click", () => {
+    if (!selectedShapeId) return;
+    designShapes = designShapes.filter((shape) => shape.id !== selectedShapeId);
+    selectedShapeId = null;
+    renderDesignBoard();
+  });
+  document.querySelector("[data-design-done]")?.addEventListener("click", finishDesign);
+  const svg = document.querySelector("[data-design-board]");
+  if (!svg) return;
+  svg.addEventListener("pointerdown", (event) => {
+    const handle = event.target.dataset.handle;
+    const shapeId = event.target.dataset.shape || event.target.closest("[data-shape]")?.dataset.shape;
+    const hitId = shapeId || event.target.closest("g")?.querySelector("[data-shape]")?.dataset.shape;
+    const point = boardPoint(event);
+    if (handle && selectedShapeId) {
+      const shape = designShapes.find((item) => item.id === selectedShapeId);
+      if (!shape) return;
+      designDrag = { mode: handle === "rotate" ? "rotate" : "scale", handle, id: shape.id, start: point, shape: cloneDesignShape(shape) };
+      svg.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (hitId) {
+      selectedShapeId = hitId;
+      const shape = designShapes.find((item) => item.id === hitId);
+      designDrag = { mode: "move", id: hitId, start: point, shape: cloneDesignShape(shape) };
+      renderDesignBoard();
+      svg.setPointerCapture(event.pointerId);
+      return;
+    }
+    selectedShapeId = null;
+    designDrag = null;
+    renderDesignBoard();
+  });
+  svg.addEventListener("pointermove", (event) => {
+    if (!designDrag) return;
+    const point = boardPoint(event);
+    const shape = designShapes.find((item) => item.id === designDrag.id);
+    if (!shape) return;
+    if (designDrag.mode === "move") {
+      shape.x = designDrag.shape.x + (point.x - designDrag.start.x);
+      shape.y = designDrag.shape.y + (point.y - designDrag.start.y);
+    } else if (designDrag.mode === "rotate") {
+      const startAngle = Math.atan2(designDrag.start.y - designDrag.shape.y, designDrag.start.x - designDrag.shape.x);
+      const nextAngle = Math.atan2(point.y - designDrag.shape.y, point.x - designDrag.shape.x);
+      shape.rotation = designDrag.shape.rotation + ((nextAngle - startAngle) * 180) / Math.PI;
+    } else {
+      const local = toLocal(designDrag.shape, point);
+      if (["rectangle", "ellipse", "triangle"].includes(designDrag.shape.type)) {
+        shape.w = Math.max(18, Math.abs(local.x) * 2);
+        shape.h = Math.max(18, Math.abs(local.y) * 2);
+      } else {
+        const startLocal = toLocal(designDrag.shape, designDrag.start);
+        const scale = Math.hypot(local.x, local.y) / Math.max(8, Math.hypot(startLocal.x, startLocal.y));
+        const size = Math.max(18, designDrag.shape.w * scale);
+        shape.w = size;
+        shape.h = size;
+      }
+    }
+    renderDesignBoard();
+  });
+  svg.addEventListener("pointerup", () => {
+    designDrag = null;
+  });
+  window.addEventListener("keydown", (event) => {
+    if (document.body.dataset.view !== "design") return;
+    if (event.key !== "Backspace" && event.key !== "Delete") return;
+    if (!selectedShapeId) return;
+    event.preventDefault();
+    designShapes = designShapes.filter((shape) => shape.id !== selectedShapeId);
+    selectedShapeId = null;
+    renderDesignBoard();
+  });
+}
+
+function renderPrintGrid() {
+  const root = document.getElementById("print-grid");
+  if (!root) return;
+  const tickets = communityTickets();
+  if (!tickets.length) {
+    root.innerHTML = `<p class="community-empty">No tickets yet.</p>`;
+    return;
+  }
+  root.innerHTML = tickets
+    .map(
+      (ticket) => `
+        <button type="button" class="print-card" data-print-ticket="${escapeHtml(ticket.code)}">
+          <div
+            class="ticket"
+            data-code="${escapeHtml(ticket.code)}"
+            style="--ombre-start: ${escapeHtml(ticket.ombreStart)}; --ombre-end: ${escapeHtml(ticket.ombreEnd)}; --type-color: ${escapeHtml(ticket.typeColor)}"
+          >${ticketMarkup(ticket)}</div>
+        </button>`
+    )
+    .join("");
+  paintTicketQrs(root);
+}
+
+function bindPrint() {
+  document.getElementById("print-grid")?.addEventListener("click", (event) => {
+    const card = event.target.closest("[data-print-ticket]");
+    if (!card) return;
+    document.querySelectorAll(".print-card").forEach((item) => item.classList.remove("is-print-target"));
+    card.classList.add("is-print-target");
+    document.body.classList.add("is-printing");
+    const cleanup = () => {
+      document.body.classList.remove("is-printing");
+      card.classList.remove("is-print-target");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    window.print();
+  });
+}
+
 function ticketMarkup(ticket) {
   const place = ticket.place?.trim() || "PLACE";
   const date = ticket.date?.trim() || "MM/DD/YEAR";
   const passenger = ticket.passenger?.trim() || "------------";
-  const memory = ticket.memory?.trim() || "";
 
   return `
-    <div class="ticket-face" aria-hidden="true"></div>
-    <div class="ticket-stub">
-      <div class="ticket-qr" aria-hidden="true">
-        <div data-qr></div>
-      </div>
-      <p class="ticket-place">${escapeHtml(place)}</p>
-      <div class="ticket-meta-field">
-        <span>Date</span>
-        <p class="ticket-date">${escapeHtml(date)}</p>
-      </div>
-      <div class="ticket-meta-field">
-        <span>Passenger</span>
-        <p class="ticket-passenger">${escapeHtml(passenger)}</p>
-      </div>
-    </div>
-    <div class="ticket-main">
-      <div class="ticket-main-copy">
+    <div class="ticket-sheet">
+      <div class="ticket-head">
+        <div class="ticket-qr" aria-hidden="true">
+          <div data-qr></div>
+        </div>
         <p class="ticket-place">${escapeHtml(place)}</p>
-        <div class="ticket-meta-field">
-          <span>Date</span>
-          <p class="ticket-date">${escapeHtml(date)}</p>
-        </div>
-        <div class="ticket-meta-field">
-          <span>Passenger</span>
-          <p class="ticket-passenger">${escapeHtml(passenger)}</p>
+        <div class="ticket-meta">
+          <div class="ticket-meta-field">
+            <span>Date</span>
+            <p class="ticket-date">${escapeHtml(date)}</p>
+          </div>
+          <div class="ticket-meta-field">
+            <span>Passenger</span>
+            <p class="ticket-passenger">${escapeHtml(passenger)}</p>
+          </div>
         </div>
       </div>
-      <div class="ticket-write">
-        <p class="ticket-memory">${escapeHtml(memory)}</p>
+      <div class="ticket-body${cleanDesign(ticket.design).length ? " has-design" : ""}">
+        ${designArtSvg(ticket.design, `design-${escapeHtml(ticket.code)}`, ticket.designMode)}
       </div>
     </div>
   `;
@@ -1021,6 +1202,43 @@ function communityPageCount() {
   return Math.max(1, Math.ceil(communityTickets().length / COMMUNITY_PAGE_SIZE));
 }
 
+function fitPlaceText(element) {
+  if (!element || element.clientWidth < 8) return;
+  const text = String(element.value ?? element.textContent ?? "").trim();
+  element.style.fontSize = "";
+  if (!text) return;
+  const style = getComputedStyle(element);
+  const max = parseFloat(style.fontSize);
+  if (!max) return;
+  const available = element.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+  const min = Math.max(11, max * 0.38);
+  const widthAt = (size) => {
+    const canvas = fitPlaceText.canvas || (fitPlaceText.canvas = document.createElement("canvas"));
+    const ctx = canvas.getContext("2d");
+    ctx.font = `${style.fontWeight} ${size}px ${style.fontFamily}`;
+    const spacing = parseFloat(style.letterSpacing) || 0;
+    return ctx.measureText(text).width + spacing * Math.max(0, text.length - 1);
+  };
+  if (widthAt(max) <= available) return;
+  let low = min;
+  let high = max;
+  let best = min;
+  for (let step = 0; step < 14; step += 1) {
+    const mid = (low + high) / 2;
+    if (widthAt(mid) <= available) {
+      best = mid;
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+  element.style.fontSize = `${best}px`;
+}
+
+function fitPlaceNames(root = document) {
+  root.querySelectorAll(".ticket-place input, p.ticket-place, .scan-place, .memory-header h1").forEach(fitPlaceText);
+}
+
 function paintTicketQrs(root) {
   root.querySelectorAll(".ticket[data-code]").forEach((card) => {
     const holder = card.querySelector("[data-qr]");
@@ -1028,6 +1246,7 @@ function paintTicketQrs(root) {
     if (!holder || !code) return;
     paintQr(holder, ticketLink(code), card.style.getPropertyValue("--type-color").trim() || DEFAULT_TYPE_COLOR);
   });
+  requestAnimationFrame(() => fitPlaceNames(root));
 }
 
 function ticketCardMarkup(ticket) {
@@ -1113,16 +1332,213 @@ function renderTicketView(code) {
   paintTicketQrs(ticketFull);
 }
 
+let draftItems = [];
+let draftRecorder = null;
+let draftStream = null;
+
+function setScanStatus(message) {
+  const status = document.querySelector("[data-scan-status]");
+  if (!status) return;
+  status.hidden = !message;
+  status.textContent = message || "";
+}
+
+function scanField(selector, value, empty) {
+  const node = document.querySelector(selector);
+  if (!node) return;
+  const blank = !value;
+  node.textContent = blank ? empty : value;
+  node.classList.toggle("is-empty", blank);
+}
+
+function renderScanFields() {
+  scanField("[data-scan-place]", placeStub.value.trim().toUpperCase(), "PLACE");
+  scanField("[data-scan-date]", getDateValue(), "MM/DD/YEAR");
+  scanField("[data-scan-passenger]", passengerStub.value.trim().toUpperCase(), "NAME");
+  fitPlaceText(placeStub);
+  fitPlaceText(document.querySelector("[data-scan-place]"));
+}
+
+function renderScanPreview() {
+  renderScanFields();
+  const body = document.querySelector("[data-scan-body]");
+  if (!body) return;
+  body.innerHTML = "";
+  draftItems.forEach((item) => {
+    const row = document.createElement("article");
+    row.className = "scan-item";
+    if (item.kind === "text") {
+      const field = document.createElement("textarea");
+      field.className = "scan-text";
+      field.rows = 5;
+      field.maxLength = 2000;
+      field.placeholder = "Write here";
+      field.value = item.body || "";
+      field.addEventListener("input", () => {
+        item.body = field.value;
+      });
+      row.appendChild(field);
+    } else if (item.kind === "voice") {
+      appendVoicePlayer(row, item, voiceLabel(draftItems, item));
+    } else if (item.kind === "file") {
+      const image = document.createElement("img");
+      image.className = "scan-image";
+      image.alt = "";
+      image.src = item.src || (item.blob ? useObjectUrl(item.blob) : "");
+      row.appendChild(image);
+    }
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "scan-remove";
+    remove.textContent = "remove";
+    remove.addEventListener("click", () => {
+      draftItems = draftItems.filter((entry) => entry.id !== item.id);
+      renderScanPreview();
+    });
+    row.appendChild(remove);
+    body.appendChild(row);
+  });
+}
+
+function setDraftVoiceButton(recording) {
+  const button = document.querySelector("[data-scan-voice]");
+  if (!button) return;
+  button.textContent = recording ? "stop recording" : "add voice memo";
+}
+
+function stopDraftVoice() {
+  if (draftRecorder && draftRecorder.state !== "inactive") {
+    try {
+      draftRecorder.stop();
+    } catch {
+      /* already stopped */
+    }
+  }
+  draftRecorder = null;
+  if (draftStream) {
+    draftStream.getTracks().forEach((track) => track.stop());
+    draftStream = null;
+  }
+  setDraftVoiceButton(false);
+}
+
+async function startDraftVoice() {
+  if (draftRecorder && draftRecorder.state === "recording") {
+    stopDraftVoice();
+    return;
+  }
+  stopDraftVoice();
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  draftStream = stream;
+  const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+  const mimeType = types.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+  const chunks = [];
+  draftRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  setDraftVoiceButton(true);
+  draftRecorder.addEventListener("dataavailable", (event) => {
+    if (event.data.size) chunks.push(event.data);
+  });
+  draftRecorder.addEventListener("stop", () => {
+    stream.getTracks().forEach((track) => track.stop());
+    if (draftStream === stream) draftStream = null;
+    setDraftVoiceButton(false);
+    const blob = new Blob(chunks, { type: draftRecorder?.mimeType || mimeType || chunks[0]?.type || "audio/webm" });
+    draftRecorder = null;
+    if (!blob.size) return;
+    draftItems.push({ kind: "voice", id: itemId("v"), blob, type: blob.type, src: "" });
+    renderScanPreview();
+  });
+  draftRecorder.start();
+}
+
+async function saveDraftMedia(code, ticket) {
+  const texts = draftItems.filter((item) => item.kind === "text" && item.body.trim());
+  const voices = draftItems.filter((item) => item.kind === "voice");
+  const files = draftItems.filter((item) => item.kind === "file");
+  if (!texts.length && !voices.length && !files.length) return true;
+  const payload = {
+    code,
+    place: ticket.place || "",
+    passenger: ticket.passenger || "",
+    date: ticket.date || "",
+    memory: ticket.memory || "",
+    ombreStart: DEFAULT_OMBRE.start,
+    ombreEnd: DEFAULT_OMBRE.end,
+    typeColor: DEFAULT_TYPE_COLOR,
+    texts: texts.map((item) => ({ id: item.id, body: item.body.trim() })),
+  };
+  const data = new FormData();
+  data.append("meta", JSON.stringify(payload));
+  for (const item of voices) {
+    data.append(`voice-${item.id}`, item.blob, `${item.id}.webm`);
+  }
+  for (const item of files) {
+    data.append(`file-${item.id}`, item.blob, item.name || "image");
+  }
+  try {
+    const response = await fetch(`/api/media/${encodeURIComponent(code)}`, { method: "POST", body: data });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+function bindScanPreview() {
+  const refresh = () => renderScanFields();
+  placeStub.addEventListener("input", refresh);
+  passengerStub.addEventListener("input", refresh);
+  dateStub.addEventListener("input", refresh);
+  document.querySelector("[data-scan-text]")?.addEventListener("click", () => {
+    const id = itemId("t");
+    draftItems.push({ kind: "text", id, body: "" });
+    renderScanPreview();
+    const fields = document.querySelectorAll("[data-scan-body] textarea");
+    fields[fields.length - 1]?.focus();
+  });
+  document.querySelector("[data-scan-voice]")?.addEventListener("click", () => {
+    startDraftVoice().catch(() => {
+      setScanStatus("Microphone permission is needed to record.");
+      setDraftVoiceButton(false);
+    });
+  });
+  const fileInput = document.querySelector("[data-scan-file]");
+  document.querySelector("[data-scan-image]")?.addEventListener("click", () => fileInput?.click());
+  fileInput?.addEventListener("change", () => {
+    [...(fileInput.files || [])].forEach((file) => {
+      if (!(file.type || "").startsWith("image/")) return;
+      draftItems.push({
+        kind: "file",
+        id: itemId("f"),
+        blob: file,
+        name: file.name,
+        type: file.type,
+        src: "",
+      });
+    });
+    fileInput.value = "";
+    renderScanPreview();
+  });
+  renderScanPreview();
+}
+
 function resetEditor() {
   form.reset();
   placeMain.value = "";
   passengerMain.value = "";
   writeDateValues({ mm: "", dd: "", year: "" });
-  applyOmbre(DEFAULT_OMBRE.start, DEFAULT_OMBRE.end);
-  typePicker.setHex(DEFAULT_TYPE_COLOR);
   editorCode = makeCode();
   refreshEditorQr();
   syncTicket();
+  stopDraftVoice();
+  draftItems = [];
+  draftDesign = [];
+  draftDesignMode = "pattern";
+  designShapes = [];
+  selectedShapeId = null;
+  setDesignMode("pattern");
+  setScanStatus("");
+  renderScanPreview();
+  renderEditorPattern();
 }
 
 function parseRoute() {
@@ -1168,6 +1584,8 @@ function viewTitle(viewName) {
   if (viewName === "community") return "Community — We All Have So Much in Common";
   if (viewName === "ticket") return "Ticket — We All Have So Much in Common";
   if (viewName === "memory") return "Ticket Memory — We All Have So Much in Common";
+  if (viewName === "design") return "Design — We All Have So Much in Common";
+  if (viewName === "print") return "Print Ticket — We All Have So Much in Common";
   return "We All Have So Much in Common";
 }
 
@@ -1182,6 +1600,7 @@ function applyViewVisibility(viewName) {
   });
   document.body.classList.remove("is-routing");
   document.querySelectorAll(".is-route-ghost").forEach((node) => node.remove());
+  requestAnimationFrame(() => fitPlaceNames(views[viewName] || document));
 }
 
 function settleMotion() {
@@ -1216,13 +1635,18 @@ function prepareView(viewName, parsed) {
   if (viewName === "ticket") renderTicketView(parsed.code);
   if (viewName === "new") {
     requestAnimationFrame(() => {
-      startPicker.redraw();
-      endPicker.redraw();
-      typePicker.redraw();
       refreshEditorQr();
+      renderEditorPattern();
     });
   }
+  if (viewName === "design") {
+    designShapes = cleanDesign(draftDesign).map((shape) => cloneDesignShape(shape));
+    selectedShapeId = designShapes[0]?.id || null;
+    setDesignMode(draftDesignMode);
+    renderDesignBoard();
+  }
   if (viewName === "memory") openMemoryPage(parsed.code, parsed.editable);
+  if (viewName === "print") renderPrintGrid();
 }
 
 function slideViews(leaving, entering, viewName) {
@@ -1304,52 +1728,48 @@ function route() {
 }
 
 let editorCode = makeCode();
-const startPicker = createPicker(startGroup);
-const endPicker = createPicker(endGroup);
-const typePicker = createPicker(typeGroup);
-applyOmbre(DEFAULT_OMBRE.start, DEFAULT_OMBRE.end);
-typePicker.setHex(DEFAULT_TYPE_COLOR);
 syncTicket();
 refreshEditorQr();
 bindAddMedia();
+bindScanPreview();
+bindDesign();
+window.addEventListener("resize", () => fitPlaceNames());
+document.fonts?.ready.then(() => fitPlaceNames());
 bindCommunity();
+bindPrint();
 bindMemoryPage();
 syncPair(placeStub, placeMain, (value) => value.toUpperCase());
 syncPair(passengerStub, passengerMain, (value) => value.toUpperCase());
 bindDateInputs();
 
-const MEMORY_LINES = 8;
-memoryInput.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" || event.shiftKey) return;
-  if (memoryInput.value.split("\n").length >= MEMORY_LINES) {
-    event.preventDefault();
-  }
-});
-memoryInput.addEventListener("input", () => {
-  const lines = memoryInput.value.split("\n");
-  if (lines.length <= MEMORY_LINES) return;
-  memoryInput.value = lines.slice(0, MEMORY_LINES).join("\n");
-});
-
-form.addEventListener("submit", (event) => {
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const place = placeStub.value.trim().toUpperCase();
   const passenger = passengerStub.value.trim().toUpperCase();
-  const memory = memoryInput.value.trim();
-  if (!place || !passenger || !memory) return;
+  if (!place || !passenger) return;
 
-  const tickets = loadTickets();
-  tickets.push({
-    id: tickets.reduce((max, t) => Math.max(max, t.id || 0), 0) + 1,
+  stopDraftVoice();
+  const code = editorCode;
+  const ticket = {
+    id: loadTickets().reduce((max, item) => Math.max(max, item.id || 0), 0) + 1,
     place,
     date: getDateValue(),
     passenger,
-    memory,
-    ombreStart: currentOmbre().start,
-    ombreEnd: currentOmbre().end,
-    typeColor: typePicker.getHex(),
-    code: editorCode,
-  });
+    memory: "",
+    ombreStart: DEFAULT_OMBRE.start,
+    ombreEnd: DEFAULT_OMBRE.end,
+    typeColor: DEFAULT_TYPE_COLOR,
+    design: cleanDesign(draftDesign),
+    designMode: draftDesignMode,
+    code,
+  };
+  const mediaSaved = await saveDraftMedia(code, ticket);
+  if (!mediaSaved) {
+    setScanStatus("Could not save the extras. Keep the local server running, then try again.");
+    return;
+  }
+  const tickets = loadTickets();
+  tickets.push(ticket);
   saveTickets(tickets);
   resetEditor();
   communityPage = 0;
