@@ -827,16 +827,19 @@ function shapeGeometry(shape, fill) {
   return `<rect data-shape="${shape.id}" x="${-shape.w / 2}" y="${-shape.h / 2}" width="${shape.w}" height="${shape.h}" fill="${fill}"/>`;
 }
 
-function designSymbolSvg(shapes) {
-  const cleaned = cleanDesign(shapes);
-  if (!cleaned.length) return "";
-  const marks = cleaned
+function designMarks(shapes) {
+  return cleanDesign(shapes)
     .map(
       (shape) =>
         `<g transform="translate(${shape.x} ${shape.y}) rotate(${shape.rotation})">${shapeGeometry(shape, "#fff")}</g>`
     )
     .join("");
-  return `<svg class="design-pattern" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${marks}</svg>`;
+}
+
+function designSymbolSvg(shapes) {
+  const marks = designMarks(shapes);
+  if (!marks) return "";
+  return `<svg class="design-pattern" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><rect width="400" height="400" fill="#000"/>${marks}</svg>`;
 }
 
 function designArtSvg(shapes, id, mode) {
@@ -852,23 +855,17 @@ function setDesignMode(mode) {
   });
 }
 
-function designPatternSvg(shapes, id) {
-  const cleaned = cleanDesign(shapes);
-  if (!cleaned.length) return "";
-  const marks = cleaned
-    .map(
-      (shape) =>
-        `<g transform="translate(${shape.x} ${shape.y}) rotate(${shape.rotation})">${shapeGeometry(shape, "#fff")}</g>`
-    )
-    .join("");
-  return `<svg class="design-pattern" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <defs>
-      <pattern id="${id}" width="104" height="104" patternUnits="userSpaceOnUse">
-        <g transform="scale(0.26)">${marks}</g>
-      </pattern>
-    </defs>
-    <rect width="400" height="400" fill="url(#${id})"/>
-  </svg>`;
+function designPatternSvg(shapes) {
+  const marks = designMarks(shapes);
+  if (!marks) return "";
+  const tile = 104;
+  let tiles = "";
+  for (let y = 0; y < 400; y += tile) {
+    for (let x = 0; x < 400; x += tile) {
+      tiles += `<svg x="${x}" y="${y}" width="${tile}" height="${tile}" viewBox="0 0 400 400" overflow="hidden">${marks}</svg>`;
+    }
+  }
+  return `<svg class="design-pattern" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="400" height="400" fill="#000"/>${tiles}</svg>`;
 }
 
 function renderEditorPattern() {
