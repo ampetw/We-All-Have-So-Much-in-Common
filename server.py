@@ -196,16 +196,29 @@ class Handler(SimpleHTTPRequestHandler):
                 continue
             texts.append({"id": str(item.get("id") or f"t{len(texts)+1}"), "body": body_text})
 
+        voice_titles = {}
+        for item in meta.get("voices") or []:
+            if isinstance(item, dict):
+                voice_titles[str(item.get("id") or "")] = str(item.get("title") or "").strip()[:48]
         voices = []
         for key, uploads in files.items():
             if not key.startswith("voice-"):
                 continue
             item_id = key[6:]
             filename, ctype, payload = uploads[0]
-            ext = ".webm" if "webm" in (ctype or "") else ".m4a" if "mp4" in (ctype or "") else ".webm"
-            stored = f"voice-{item_id}{ext}"
+            suffix = Path(filename).suffix.lower()
+            if suffix not in {".webm", ".m4a", ".mp3", ".wav", ".ogg", ".aac", ".mp4"}:
+                suffix = ".m4a" if "mp4" in (ctype or "") else ".webm"
+            stored = f"voice-{item_id}{suffix}"
             (folder / stored).write_bytes(payload)
-            voices.append({"id": item_id, "filename": stored, "type": ctype or "audio/webm"})
+            voices.append(
+                {
+                    "id": item_id,
+                    "filename": stored,
+                    "type": ctype or "audio/webm",
+                    "title": voice_titles.get(item_id, ""),
+                }
+            )
 
         attachments = []
         for key, uploads in files.items():

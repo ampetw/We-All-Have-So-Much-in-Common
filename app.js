@@ -55,7 +55,7 @@ function siteRoot() {
 let shareOrigin = siteRoot();
 
 function ticketLink(code) {
-  return `${shareOrigin}/#/m/${encodeURIComponent(code)}`;
+  return `${shareOrigin}/m/${encodeURIComponent(code)}`;
 }
 
 async function loadShareOrigin() {
@@ -208,10 +208,11 @@ function bindAddMedia() {
 }
 
 function refreshEditorQr() {
-  if (addMediaLink) addMediaLink.href = `#/m/${editorCode}/edit`;
   const url = ticketLink(editorCode);
-  editorQr.dataset.url = url;
-  paintQr(editorQr.querySelector("[data-qr]"), url, DEFAULT_TYPE_COLOR);
+  if (editorQr) editorQr.href = url;
+  if (addMediaLink) addMediaLink.href = `#/m/${editorCode}/edit`;
+  if (editorQr) editorQr.dataset.url = url;
+  paintQr(editorQr?.querySelector("[data-qr]"), url, DEFAULT_TYPE_COLOR);
 }
 
 const memoryEls = {
@@ -330,6 +331,8 @@ function itemsFromSaved(saved) {
       id: voice.id || itemId("v"),
       src: voice.filename ? mediaSrc(saved.code, voice.filename) : "",
       type: voice.type || "audio/webm",
+      title: voice.title || "",
+      name: voice.filename || "",
       blob: null,
     });
   });
@@ -359,8 +362,16 @@ function applyMemoryChrome(ticket) {
 }
 
 function voiceLabel(items, item) {
+  const custom = String(item.title || "").trim();
+  if (custom) return custom;
   const voices = items.filter((entry) => entry.kind === "voice");
   return `voice recording ${voices.indexOf(item) + 1}`;
+}
+
+function voiceMeta(items) {
+  return items
+    .filter((item) => item.kind === "voice")
+    .map((item) => ({ id: item.id, title: String(item.title || "").trim() }));
 }
 
 function drawWaveform(canvas, source) {
@@ -405,16 +416,39 @@ function drawWaveform(canvas, source) {
   });
 }
 
-function appendVoicePlayer(row, item, label) {
-  const title = document.createElement("p");
-  title.className = "scan-voice-label";
-  title.textContent = label;
+function appendVoicePlayer(row, item, items, editable) {
+  const label = voiceLabel(items, item);
   const controls = document.createElement("div");
   controls.className = "scan-voice";
   const play = document.createElement("button");
   play.type = "button";
   play.className = "scan-play";
   play.setAttribute("aria-label", `Play ${label}`);
+  let title;
+  if (editable) {
+    title = document.createElement("input");
+    title.className = "scan-voice-label";
+    title.type = "text";
+    title.maxLength = 48;
+    title.value = label;
+    title.spellcheck = false;
+    title.setAttribute("aria-label", "Voice recording title");
+    title.addEventListener("focus", () => title.select());
+    title.addEventListener("input", () => {
+      item.title = title.value;
+      play.setAttribute("aria-label", `Play ${title.value.trim() || voiceLabel(items, item)}`);
+      scheduleDraftSave();
+    });
+    title.addEventListener("blur", () => {
+      item.title = title.value.trim();
+      title.value = voiceLabel(items, item);
+      scheduleDraftSave();
+    });
+  } else {
+    title = document.createElement("p");
+    title.className = "scan-voice-label";
+    title.textContent = label;
+  }
   const audio = document.createElement("audio");
   audio.src = item.src || (item.blob ? useObjectUrl(item.blob) : "");
   const wave = document.createElement("canvas");
@@ -460,7 +494,7 @@ function renderMemoryList() {
         row.appendChild(text);
       }
     } else if (item.kind === "voice") {
-      appendVoicePlayer(row, item, voiceLabel(memoryItems, item));
+      appendVoicePlayer(row, item, memoryItems, memoryEditable);
     } else if (item.kind === "file") {
       const href = item.src || (item.blob ? useObjectUrl(item.blob) : "#");
       if ((item.type || "").startsWith("image/")) {
@@ -512,6 +546,29 @@ async function openMemoryPage(code, editable) {
   renderMemoryList();
 }
 
+function pickAudioFile() {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "audio/*";
+    input.setAttribute("capture", "user");
+    input.addEventListener("change", () => resolve(input.files?.[0] || null));
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
+}
+
+function voiceItemFromFile(file) {
+  return {
+    kind: "voice",
+    id: itemId("v"),
+    blob: file,
+    type: file.type || "audio/webm",
+    src: "",
+    name: file.name || "",
+  };
+}
+
 async function startVoiceMemo() {
   if (!memoryEditable) return;
   if (activeRecorder && activeRecorder.state === "recording") {
@@ -519,6 +576,13 @@ async function startVoiceMemo() {
     return;
   }
   stopActiveMedia();
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    const file = await pickAudioFile();
+    if (!file) return;
+    memoryItems.push(voiceItemFromFile(file));
+    renderMemoryList();
+    return;
+  }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   activeStream = stream;
   const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
@@ -572,16 +636,17 @@ async function saveMemoryPage() {
     texts: memoryItems
       .filter((item) => item.kind === "text" && item.body.trim())
       .map((item) => ({ id: item.id, body: item.body.trim() })),
+    voices: voiceMeta(memoryItems),
   };
   const data = new FormData();
   data.append("meta", JSON.stringify(payload));
   for (const item of memoryItems) {
     if (item.kind === "voice") {
       if (item.blob) {
-        data.append(`voice-${item.id}`, item.blob, `${item.id}.webm`);
+        data.append(`voice-${item.id}`, item.blob, item.name || `${item.id}.webm`);
       } else if (item.src) {
         const blob = await fetch(item.src).then((res) => res.blob());
-        data.append(`voice-${item.id}`, blob, `${item.id}.webm`);
+        data.append(`voice-${item.id}`, blob, item.name || `${item.id}.webm`);
       }
     }
     if (item.kind === "file") {
@@ -622,9 +687,16 @@ function bindMemoryPage() {
     memoryEls.list.querySelector(`[data-id="${id}"] textarea`)?.focus();
   });
   memoryEls.addVoice.addEventListener("click", () => {
-    startVoiceMemo().catch(() => {
-      setMemoryStatus("Microphone permission is needed to record.");
+    startVoiceMemo().catch(async () => {
+      const file = await pickAudioFile();
       setVoiceButton(false);
+      if (file) {
+        memoryItems.push(voiceItemFromFile(file));
+        renderMemoryList();
+        setMemoryStatus("");
+        return;
+      }
+      setMemoryStatus("Allow microphone access for this browser, then try again.");
     });
   });
   memoryEls.addFile.addEventListener("click", () => {
@@ -1343,9 +1415,27 @@ function setScanStatus(message) {
 function scanField(selector, value, empty) {
   const node = document.querySelector(selector);
   if (!node) return;
-  const blank = !value;
-  node.textContent = blank ? empty : value;
+  const shown = value || "";
+  if (node instanceof HTMLInputElement) {
+    if (document.activeElement !== node && node.value !== shown) node.value = shown;
+    node.placeholder = empty;
+    const current = document.activeElement === node ? node.value : shown;
+    node.classList.toggle("is-empty", !current);
+    return;
+  }
+  const blank = !shown;
+  node.textContent = blank ? empty : shown;
   node.classList.toggle("is-empty", blank);
+}
+
+function uppercaseField(input, max) {
+  const next = input.value.toUpperCase().slice(0, max);
+  if (input.value === next) return next;
+  const start = input.selectionStart;
+  const end = input.selectionEnd;
+  input.value = next;
+  if (typeof start === "number") input.setSelectionRange(start, end);
+  return next;
 }
 
 function renderScanFields() {
@@ -1373,10 +1463,11 @@ function renderScanPreview() {
       field.value = item.body || "";
       field.addEventListener("input", () => {
         item.body = field.value;
+        scheduleDraftSave();
       });
       row.appendChild(field);
     } else if (item.kind === "voice") {
-      appendVoicePlayer(row, item, voiceLabel(draftItems, item));
+      appendVoicePlayer(row, item, draftItems, true);
     } else if (item.kind === "file") {
       const image = document.createElement("img");
       image.className = "scan-image";
@@ -1395,6 +1486,7 @@ function renderScanPreview() {
     row.appendChild(remove);
     body.appendChild(row);
   });
+  scheduleDraftSave();
 }
 
 function setDraftVoiceButton(recording) {
@@ -1425,6 +1517,13 @@ async function startDraftVoice() {
     return;
   }
   stopDraftVoice();
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    const file = await pickAudioFile();
+    if (!file) return;
+    draftItems.push(voiceItemFromFile(file));
+    renderScanPreview();
+    return;
+  }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   draftStream = stream;
   const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
@@ -1448,6 +1547,17 @@ async function startDraftVoice() {
   draftRecorder.start();
 }
 
+let draftSaveTimer = 0;
+
+function scheduleDraftSave() {
+  window.clearTimeout(draftSaveTimer);
+  draftSaveTimer = window.setTimeout(() => {
+    const hasContent = draftItems.some((item) => item.kind !== "text" || String(item.body || "").trim());
+    if (!hasContent) return;
+    saveDraftMedia(editorCode, snapshotEditor());
+  }, 300);
+}
+
 async function saveDraftMedia(code, ticket) {
   const texts = draftItems.filter((item) => item.kind === "text" && item.body.trim());
   const voices = draftItems.filter((item) => item.kind === "voice");
@@ -1463,11 +1573,12 @@ async function saveDraftMedia(code, ticket) {
     ombreEnd: DEFAULT_OMBRE.end,
     typeColor: DEFAULT_TYPE_COLOR,
     texts: texts.map((item) => ({ id: item.id, body: item.body.trim() })),
+    voices: voiceMeta(draftItems),
   };
   const data = new FormData();
   data.append("meta", JSON.stringify(payload));
   for (const item of voices) {
-    data.append(`voice-${item.id}`, item.blob, `${item.id}.webm`);
+    data.append(`voice-${item.id}`, item.blob, item.name || `${item.id}.webm`);
   }
   for (const item of files) {
     data.append(`file-${item.id}`, item.blob, item.name || "image");
@@ -1481,10 +1592,29 @@ async function saveDraftMedia(code, ticket) {
 }
 
 function bindScanPreview() {
-  const refresh = () => renderScanFields();
+  const refresh = () => {
+    renderScanFields();
+    scheduleDraftSave();
+  };
   placeStub.addEventListener("input", refresh);
   passengerStub.addEventListener("input", refresh);
   dateStub.addEventListener("input", refresh);
+  const previewPlace = document.querySelector("[data-scan-place]");
+  const previewDate = document.querySelector("[data-scan-date]");
+  const previewPassenger = document.querySelector("[data-scan-passenger]");
+  previewPlace?.addEventListener("input", () => {
+    placeStub.value = uppercaseField(previewPlace, 12);
+    placeStub.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  previewPassenger?.addEventListener("input", () => {
+    passengerStub.value = uppercaseField(previewPassenger, 22);
+    passengerStub.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  previewDate?.addEventListener("input", () => {
+    writeDateValues(splitDateDigits(previewDate.value));
+    previewDate.classList.toggle("is-empty", !previewDate.value.trim());
+  });
+  previewDate?.addEventListener("blur", refresh);
   document.querySelector("[data-scan-text]")?.addEventListener("click", () => {
     const id = itemId("t");
     draftItems.push({ kind: "text", id, body: "" });
@@ -1493,9 +1623,16 @@ function bindScanPreview() {
     fields[fields.length - 1]?.focus();
   });
   document.querySelector("[data-scan-voice]")?.addEventListener("click", () => {
-    startDraftVoice().catch(() => {
-      setScanStatus("Microphone permission is needed to record.");
+    startDraftVoice().catch(async () => {
+      const file = await pickAudioFile();
       setDraftVoiceButton(false);
+      if (file) {
+        draftItems.push(voiceItemFromFile(file));
+        renderScanPreview();
+        setScanStatus("");
+        return;
+      }
+      setScanStatus("Allow microphone access for this browser, then try again.");
     });
   });
   const fileInput = document.querySelector("[data-scan-file]");
@@ -1515,10 +1652,18 @@ function bindScanPreview() {
     fileInput.value = "";
     renderScanPreview();
   });
+  editorQr?.addEventListener("click", async (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    window.clearTimeout(draftSaveTimer);
+    await saveDraftMedia(editorCode, snapshotEditor());
+    location.assign(editorQr.href);
+  });
   renderScanPreview();
 }
 
 function resetEditor() {
+  window.clearTimeout(draftSaveTimer);
   form.reset();
   placeMain.value = "";
   passengerMain.value = "";

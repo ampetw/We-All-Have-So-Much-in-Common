@@ -51,9 +51,9 @@
           >
             <div class="ticket-sheet">
               <div class="ticket-head">
-                <div class="ticket-qr" id="editor-qr" aria-hidden="true">
+                <a class="ticket-qr" id="editor-qr" href="/m/preview" aria-label="Open the scan page">
                   <div data-qr></div>
-                </div>
+                </a>
                 <label class="ticket-place">
                   <span class="sr-only">Place</span>
                   <input
@@ -208,15 +208,43 @@
             </div>
             <p class="scan-status" data-scan-status hidden></p>
             <article class="scan-card">
-              <h2 class="scan-place is-empty" data-scan-place>PLACE</h2>
+              <input
+                class="scan-place is-empty"
+                data-scan-place
+                type="text"
+                maxlength="12"
+                placeholder="PLACE"
+                aria-label="Place"
+                spellcheck="false"
+                autocapitalize="characters"
+              />
               <div class="scan-meta">
                 <div class="scan-field">
                   <span>Date</span>
-                  <p class="is-empty" data-scan-date>MM/DD/YEAR</p>
+                  <input
+                    class="is-empty"
+                    data-scan-date
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="10"
+                    placeholder="MM/DD/YEAR"
+                    aria-label="Date"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
                 </div>
                 <div class="scan-field">
                   <span>Passenger</span>
-                  <p class="is-empty" data-scan-passenger>NAME</p>
+                  <input
+                    class="is-empty"
+                    data-scan-passenger
+                    type="text"
+                    maxlength="22"
+                    placeholder="NAME"
+                    aria-label="Passenger"
+                    spellcheck="false"
+                    autocapitalize="characters"
+                  />
                 </div>
               </div>
               <div class="scan-body" data-scan-body></div>
