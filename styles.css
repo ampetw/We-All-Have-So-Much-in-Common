@@ -291,18 +291,19 @@ body.is-routing {
 }
 
 .scan-note {
-  max-width: 18em;
+  max-width: 16em;
   margin: 0 0 18px;
   font-family: "Helvetica Neue", HelveticaNeue, Helvetica, Arial, sans-serif;
   font-weight: 700;
-  font-size: 22px;
-  line-height: 1.2;
+  font-size: 32px;
+  line-height: 1.15;
 }
 
 .scan-add {
   display: flex;
-  justify-content: space-between;
-  gap: 12px 20px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px 28px;
   margin: 0 0 16px;
 }
 
@@ -312,8 +313,8 @@ body.is-routing {
   padding: 0;
   font-family: "Helvetica Neue", HelveticaNeue, Helvetica, Arial, sans-serif;
   font-weight: 700;
-  font-size: 22px;
-  line-height: 1.2;
+  font-size: 32px;
+  line-height: 1.15;
   color: var(--black);
   cursor: pointer;
 }
