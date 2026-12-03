@@ -668,6 +668,8 @@ async function openMemoryPage(code, editable) {
   applyMemoryChrome(ticket);
   memoryView.classList.toggle("is-editable", memoryEditable);
   memoryEls.back.href = published ? "#/community" : "#/new";
+  const previewBack = document.querySelector(".memory-preview-back");
+  if (previewBack) previewBack.href = published ? "#/community" : "#/new";
   memoryEls.save.textContent = "Save";
   setMemoryStatus("");
   memoryItems = itemsFromSaved(saved);
@@ -1191,7 +1193,9 @@ function addDesignShape(type, x, y) {
 
 function finishDesign() {
   draftDesign = cleanDesign(designShapes);
-  location.hash = "#/new";
+  saveEditorTicket().then((saved) => {
+    location.hash = saved ? "#/community" : "#/new";
+  });
 }
 
 function bindDesign() {
@@ -1363,20 +1367,43 @@ function renderPrintGrid() {
   paintTicketQrs(root);
 }
 
+function printTicket(code) {
+  const printView = views.print;
+  const wasHidden = printView?.hidden;
+  if (printView) {
+    printView.hidden = false;
+    printView.inert = false;
+  }
+  renderPrintGrid();
+  const card = [...document.querySelectorAll("#print-grid .print-card")].find((item) => item.dataset.printTicket === code);
+  if (!card) {
+    if (printView && wasHidden) {
+      printView.hidden = true;
+      printView.inert = true;
+    }
+    return;
+  }
+  document.querySelectorAll(".print-card").forEach((item) => item.classList.remove("is-print-target"));
+  card.classList.add("is-print-target");
+  document.body.classList.add("is-printing");
+  const cleanup = () => {
+    document.body.classList.remove("is-printing");
+    card.classList.remove("is-print-target");
+    if (printView && wasHidden) {
+      printView.hidden = true;
+      printView.inert = true;
+    }
+    window.removeEventListener("afterprint", cleanup);
+  };
+  window.addEventListener("afterprint", cleanup);
+  window.print();
+}
+
 function bindPrint() {
   document.getElementById("print-grid")?.addEventListener("click", (event) => {
     const card = event.target.closest("[data-print-ticket]");
     if (!card) return;
-    document.querySelectorAll(".print-card").forEach((item) => item.classList.remove("is-print-target"));
-    card.classList.add("is-print-target");
-    document.body.classList.add("is-printing");
-    const cleanup = () => {
-      document.body.classList.remove("is-printing");
-      card.classList.remove("is-print-target");
-      window.removeEventListener("afterprint", cleanup);
-    };
-    window.addEventListener("afterprint", cleanup);
-    window.print();
+    printTicket(card.dataset.printTicket);
   });
 }
 
@@ -1467,13 +1494,20 @@ function paintTicketQrs(root) {
 
 function ticketCardMarkup(ticket) {
   return `
-    <a class="ticket-card" href="#/m/${encodeURIComponent(ticket.code)}">
+    <div class="ticket-card" data-community-ticket="${escapeHtml(ticket.code)}">
       <div
         class="ticket"
         data-code="${escapeHtml(ticket.code)}"
         style="--ombre-start: ${escapeHtml(ticket.ombreStart)}; --ombre-end: ${escapeHtml(ticket.ombreEnd)}; --type-color: ${escapeHtml(ticket.typeColor)}"
       >${ticketMarkup(ticket)}</div>
-    </a>
+      <div class="community-menu">
+        <a class="community-menu-link" href="#/m/${encodeURIComponent(ticket.code)}">view ticket</a>
+        <div class="community-print-wrap">
+          <button type="button" class="community-menu-link" data-community-print="${escapeHtml(ticket.code)}">print ticket</button>
+          <span class="community-print-note" aria-hidden="true">Make sure the printer is set to 4x6 inches before printing</span>
+        </div>
+      </div>
+    </div>
   `;
 }
 
@@ -1525,6 +1559,12 @@ function slideCommunity(delta) {
 function bindCommunity() {
   communityPrev.addEventListener("click", () => slideCommunity(-1));
   communityNext.addEventListener("click", () => slideCommunity(1));
+  grid?.addEventListener("click", (event) => {
+    const printButton = event.target.closest("[data-community-print]");
+    if (!printButton) return;
+    const code = printButton.dataset.communityPrint || "";
+    if (code) printTicket(code);
+  });
   window.addEventListener("keydown", (event) => {
     if (document.body.dataset.view !== "community") return;
     if (event.key === "ArrowLeft") slideCommunity(-1);
@@ -1950,6 +1990,7 @@ function parseRoute() {
   if (editMatch) {
     return { view: "new", code: decodeURIComponent(editMatch[1]), editing: true };
   }
+  if (hash.match(/^\/choose\/([^/?#]+)\/?$/)) return { view: "community" };
   if (hash === "/" || hash === "") return { view: "home" };
   const name = hash.replace(/^\//, "");
   if (views[name]) return { view: name };
@@ -2140,11 +2181,10 @@ syncPair(placeStub, placeMain, (value) => value.toUpperCase());
 syncPair(passengerStub, passengerMain, (value) => value.toUpperCase());
 bindDateInputs();
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
+async function saveEditorTicket() {
   const place = placeStub.value.trim().toUpperCase();
   const passenger = passengerStub.value.trim().toUpperCase();
-  if (!place || !passenger) return;
+  if (!place || !passenger) return false;
 
   stopDraftVoice();
   const code = editorCode;
@@ -2166,14 +2206,20 @@ form.addEventListener("submit", async (event) => {
   const mediaSaved = await saveDraftMedia(code, ticket, existingIndex >= 0);
   if (!mediaSaved) {
     setScanStatus("Could not save the extras on this browser.");
-    return;
+    return false;
   }
   if (existingIndex >= 0) tickets[existingIndex] = ticket;
   else tickets.push(ticket);
   saveTickets(tickets);
+  const savedIndex = tickets.findIndex((item) => item.code === code);
+  communityPage = Math.floor(Math.max(0, savedIndex) / COMMUNITY_PAGE_SIZE);
   resetEditor();
-  communityPage = 0;
-  location.hash = "#/community";
+  return true;
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (await saveEditorTicket()) location.hash = "#/community";
 });
 
 window.addEventListener("hashchange", route);

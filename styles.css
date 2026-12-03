@@ -1302,6 +1302,7 @@ a.ticket-qr {
 }
 
 .ticket-card {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
@@ -1311,7 +1312,6 @@ a.ticket-qr {
   justify-content: center;
   text-decoration: none;
   color: inherit;
-  cursor: pointer;
 }
 
 .view-community .ticket-card .ticket {
@@ -1324,6 +1324,97 @@ a.ticket-qr {
   height: auto;
   max-height: none;
   aspect-ratio: 4 / 6;
+}
+
+.community-menu {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 58%;
+  width: min(220px, calc(100% - 28px));
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 18px;
+  background: var(--cream);
+  border: 1.5px solid var(--black);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ticket-card:hover,
+.ticket-card:focus-within {
+  z-index: 4;
+}
+
+.ticket-card:hover .community-menu,
+.ticket-card:focus-within .community-menu {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.community-menu-link {
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: clamp(18px, 2.2vw, 28px);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--black);
+  background: none;
+  border: none;
+  padding: 0;
+  text-decoration: none;
+  cursor: pointer;
+  text-align: center;
+}
+
+.community-menu-link:visited {
+  color: var(--black);
+}
+
+.community-menu-link:hover,
+.community-menu-link:focus-visible {
+  color: var(--pink);
+  outline: none;
+}
+
+.community-print-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.community-print-note {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 10px);
+  z-index: 5;
+  width: 210px;
+  transform: translateX(-50%);
+  padding: 10px 12px;
+  background: var(--cream);
+  color: var(--black);
+  border: 1.5px solid var(--black);
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.community-print-wrap:hover .community-print-note,
+.community-print-wrap:focus-within .community-print-note {
+  opacity: 1;
+  visibility: visible;
 }
 
 .community-empty {
