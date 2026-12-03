@@ -151,7 +151,7 @@ body.is-routing {
 .back-link {
   font-family: var(--sans);
   font-weight: 700;
-  font-size: 22px;
+  font-size: calc(22px + 4pt);
   letter-spacing: -0.02em;
   color: var(--black);
   text-decoration: none;
@@ -538,7 +538,7 @@ p.scan-voice-label {
 }
 
 .view-memory:not(.is-editable) .memory-preview-back {
-  font-size: 32px;
+  font-size: calc(32px + 4pt);
 }
 
 .view-memory:not(.is-editable) .memory-card .memory-header h1 {
@@ -598,7 +598,7 @@ p.scan-voice-label {
   padding: 0;
   font-family: var(--sans);
   font-weight: 700;
-  font-size: 22px;
+  font-size: calc(22px + 4pt);
   letter-spacing: -0.02em;
   line-height: 1;
   color: var(--black);
@@ -1557,7 +1557,7 @@ a.ticket-qr {
   padding: 0;
   font-family: var(--sans);
   font-weight: 700;
-  font-size: 22px;
+  font-size: calc(22px + 4pt);
   letter-spacing: -0.02em;
   line-height: 1;
   color: var(--type-color);
@@ -1782,7 +1782,7 @@ a.ticket-qr {
 
   .view-memory .back-link,
   .view-memory .memory-save {
-    font-size: 18px;
+    font-size: calc(18px + 4pt);
   }
 
   .memory-header {
