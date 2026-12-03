@@ -120,7 +120,7 @@ body.is-routing {
   align-items: center;
   justify-content: center;
   text-align: center;
-  font-size: clamp(52px, 6.35vw, 96px);
+  font-size: clamp(84px, 8.5vw, 136px);
   gap: 0.85em;
 }
 
@@ -802,21 +802,27 @@ p.scan-voice-label {
 }
 
 .design-editor-col {
+  --design-tools-block: 83px;
+  --design-square: min(100cqi, calc(100cqb - var(--design-tools-block)));
   min-width: 0;
   min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-}
-
-.design-board-fit {
-  flex: 1;
-  min-height: 0;
+  align-items: flex-start;
   container-type: size;
 }
 
+.design-board-fit {
+  flex: none;
+  width: var(--design-square);
+  height: var(--design-square);
+  min-height: 0;
+}
+
 .design-stage {
-  width: min(100cqw, 100cqh);
-  height: min(100cqw, 100cqh);
+  width: 100%;
+  height: 100%;
   max-width: none;
   aspect-ratio: 1;
   background: #000;
@@ -825,10 +831,14 @@ p.scan-voice-label {
 
 .design-tools {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: flex-end;
-  gap: 16px 18px;
+  justify-content: space-between;
+  gap: 12px;
+  width: var(--design-square);
+  height: 65px;
   margin: 0 0 18px;
+  box-sizing: border-box;
 }
 
 .design-tools button {
@@ -861,7 +871,7 @@ p.scan-voice-label {
 
 .design-tools button[data-shape-remove] {
   align-self: center;
-  margin-left: 8px;
+  margin-left: 0;
   font-size: 22px;
   cursor: pointer;
 }
