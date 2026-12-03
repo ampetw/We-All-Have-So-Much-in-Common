@@ -110,6 +110,7 @@ body.is-routing {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  padding: 0.5in;
   background: var(--cream);
 }
 
@@ -178,7 +179,7 @@ body.is-routing {
 /* —— New Ticket —— */
 .view-new {
   height: 100dvh;
-  padding: 28px 48px 32px;
+  padding: 0.5in;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -519,7 +520,7 @@ p.scan-voice-label {
   flex-direction: column;
   overflow: hidden;
   box-sizing: border-box;
-  padding: 28px 48px 32px;
+  padding: 0.5in;
 }
 
 .view-memory:not(.is-editable) .memory-card {
@@ -766,7 +767,7 @@ p.scan-voice-label {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding: 24px 40px 28px;
+  padding: 0.5in;
   overflow: hidden;
   box-sizing: border-box;
   background: var(--cream);
@@ -1191,7 +1192,7 @@ a.ticket-qr {
   position: relative;
   min-height: 100dvh;
   height: 100dvh;
-  padding: 28px 56px 36px;
+  padding: 0.5in;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1199,8 +1200,8 @@ a.ticket-qr {
 
 .community-home {
   position: absolute;
-  top: 28px;
-  left: 56px;
+  top: 0.5in;
+  left: 0.5in;
   z-index: 2;
 }
 
@@ -1301,15 +1302,17 @@ a.ticket-qr {
   text-decoration: none;
   color: inherit;
   cursor: pointer;
-  container-type: size;
 }
 
-.ticket-card .ticket {
+.view-community .ticket-card .ticket {
   pointer-events: none;
-  width: min(100cqi, calc(100cqb * 4 / 6));
-  height: auto;
+  width: min(
+    calc((100vw - 1in - 210px) / 2),
+    calc((100dvh - 1in - 130px) * 4 / 6)
+  );
   max-width: 100%;
-  max-height: 100%;
+  height: auto;
+  max-height: none;
   aspect-ratio: 4 / 6;
 }
 
@@ -1326,7 +1329,7 @@ a.ticket-qr {
 .view-print {
   position: relative;
   min-height: 100dvh;
-  padding: 28px 56px 72px;
+  padding: 0.5in;
   background: var(--cream);
 }
 
@@ -1443,7 +1446,7 @@ a.ticket-qr {
 
 .view-ticket {
   min-height: 100dvh;
-  padding: 28px 56px 72px;
+  padding: 0.5in;
   background: var(--cream);
 }
 
@@ -1496,7 +1499,7 @@ a.ticket-qr {
   --ombre-end: #e4451a;
   --type-color: #000000;
   min-height: 100dvh;
-  padding: 28px 56px 80px;
+  padding: 0.5in;
   color: var(--type-color);
   font-family: var(--doto);
   font-weight: 800;
@@ -1724,27 +1727,13 @@ a.ticket-qr {
 
 /* Laptop */
 @media (min-width: 1024px) {
-  .view-memory {
-    padding: 32px 56px 88px;
-  }
-
   .memory-header h1 {
     font-size: clamp(48px, 5vw, 72px);
   }
 }
 
-@media (min-width: 1440px) {
-  .view-memory {
-    padding: 36px 72px 96px;
-  }
-}
-
 /* Tablet / small laptop */
 @media (max-width: 1023px) {
-  .view-memory {
-    padding: 24px 28px 64px;
-  }
-
   .memory-header {
     margin: 6px 0 22px;
   }
@@ -1762,10 +1751,10 @@ a.ticket-qr {
 /* iPhone */
 @media (max-width: 480px) {
   .view-memory {
-    padding-top: 16px;
-    padding-right: max(16px, env(safe-area-inset-right));
-    padding-bottom: max(40px, env(safe-area-inset-bottom));
-    padding-left: max(16px, env(safe-area-inset-left));
+    padding-top: max(0.5in, env(safe-area-inset-top));
+    padding-right: max(0.5in, env(safe-area-inset-right));
+    padding-bottom: max(0.5in, env(safe-area-inset-bottom));
+    padding-left: max(0.5in, env(safe-area-inset-left));
     background-image: linear-gradient(
       180deg,
       var(--ombre-start) 0%,
@@ -1775,8 +1764,8 @@ a.ticket-qr {
   }
 
   .view-memory:not(.is-editable) {
-    padding: 16px max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom))
-      max(16px, env(safe-area-inset-left));
+    padding: max(0.5in, env(safe-area-inset-top)) max(0.5in, env(safe-area-inset-right))
+      max(0.5in, env(safe-area-inset-bottom)) max(0.5in, env(safe-area-inset-left));
     background: var(--cream);
     background-image: none;
   }
@@ -1836,18 +1825,9 @@ a.ticket-qr {
   .design-choice {
     width: min(100cqi, 280px);
   }
-
-  .view-design {
-    padding-right: 20px;
-    padding-left: 20px;
-  }
 }
 
 @media (max-width: 900px) and (orientation: landscape) {
-  .view-memory {
-    padding: 14px 24px 36px;
-  }
-
   .memory-header h1 {
     font-size: clamp(24px, 6vw, 36px);
   }
@@ -1862,7 +1842,7 @@ a.ticket-qr {
 }
 
 @media (max-width: 900px) {
-  .ticket-card .ticket {
+  .view-community .ticket-card .ticket {
     width: 100%;
     height: auto;
     max-height: none;
@@ -1872,7 +1852,6 @@ a.ticket-qr {
     height: auto;
     min-height: 100dvh;
     overflow: visible;
-    padding: 20px 20px 48px;
   }
 
   .view-new .ticket-create {
@@ -1880,15 +1859,9 @@ a.ticket-qr {
   }
 
   .view-community {
-    padding: 20px 16px 28px;
     height: auto;
     min-height: 100dvh;
     overflow: visible;
-  }
-
-  .community-home {
-    top: 20px;
-    left: 16px;
   }
 
   .community-title {
