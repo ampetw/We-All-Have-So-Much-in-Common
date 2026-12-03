@@ -621,14 +621,15 @@ function renderMemoryList() {
       appendVoicePlayer(row, item, memoryItems, memoryEditable);
     } else if (item.kind === "file") {
       const href = item.src || (item.blob ? useObjectUrl(item.blob) : "#");
-      if ((item.type || "").startsWith("image/")) {
+      const isImage = (item.type || "").startsWith("image/")
+        || /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(item.name || "");
+      if (isImage) {
         const image = document.createElement("img");
         image.className = "memory-file-preview";
         image.alt = memoryEditable ? "Attachment" : "";
         image.src = href;
         row.appendChild(image);
-      }
-      if (!memoryEditable) {
+      } else if (!memoryEditable) {
         const link = document.createElement("a");
         link.className = "memory-file-link";
         link.href = href;
