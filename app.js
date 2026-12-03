@@ -53,20 +53,43 @@ function siteRoot() {
 }
 
 let shareOrigin = siteRoot();
+let apiBase = "";
+let apiAvailable = false;
+let apiReady = null;
 
 function ticketLink(code) {
   return `${shareOrigin}/m/${encodeURIComponent(code)}`;
 }
 
+function ensureApi() {
+  if (apiReady) return apiReady;
+  apiReady = (async () => {
+    const bases = [""];
+    for (const base of bases) {
+      try {
+        const response = await fetch(`${base}/api/origin`, { cache: "no-store" });
+        if (!response.ok) continue;
+        const data = await response.json();
+        if (!data?.origin) continue;
+        apiBase = base;
+        apiAvailable = true;
+        shareOrigin = String(data.origin).replace(/\/$/, "");
+        return;
+      } catch {
+        /* this page is not being served by the ticket server */
+      }
+    }
+  })();
+  return apiReady;
+}
+
+async function apiUrl(path) {
+  await ensureApi();
+  return `${apiBase}${path}`;
+}
+
 async function loadShareOrigin() {
-  try {
-    const response = await fetch("/api/origin");
-    if (!response.ok) return;
-    const data = await response.json();
-    if (data.origin) shareOrigin = String(data.origin).replace(/\/$/, "");
-  } catch {
-    /* static server fallback */
-  }
+  await ensureApi();
 }
 
 function loadTickets() {
@@ -290,7 +313,7 @@ function findTicketByCode(code) {
 }
 
 function mediaSrc(code, filename) {
-  return `/media/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
+  return `${apiBase}/media/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
 }
 
 function emptyMedia(code) {
@@ -309,15 +332,102 @@ function emptyMedia(code) {
   };
 }
 
-async function fetchSavedMedia(code) {
+function openMediaDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("wahsmic-media", 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains("tickets")) {
+        request.result.createObjectStore("tickets");
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function readLocalMedia(code) {
+  const db = await openMediaDb();
   try {
-    const response = await fetch(`/api/media/${encodeURIComponent(code)}`);
-    if (response.status === 404) return emptyMedia(code);
-    if (!response.ok) return emptyMedia(code);
-    return await response.json();
-  } catch {
-    return emptyMedia(code);
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction("tickets", "readonly").objectStore("tickets").get(code);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    db.close();
   }
+}
+
+async function writeLocalMedia(record) {
+  const db = await openMediaDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("tickets", "readwrite");
+      tx.objectStore("tickets").put(record, record.code);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function storeMediaLocally(code, ticket, texts, voices, files) {
+  const voiceRecords = [];
+  for (const item of voices) {
+    const blob = await fileBlob(item);
+    if (!blob) continue;
+    voiceRecords.push({
+      id: item.id,
+      title: String(item.title || "").trim(),
+      type: blob.type || item.type || "audio/webm",
+      name: item.name || "",
+      blob,
+    });
+  }
+  const fileRecords = [];
+  for (const item of files) {
+    const blob = await fileBlob(item);
+    if (!blob) continue;
+    fileRecords.push({
+      id: item.id,
+      name: item.name || "image",
+      type: blob.type || item.type || "",
+      blob,
+    });
+  }
+  await writeLocalMedia({
+    code,
+    place: ticket.place || "",
+    passenger: ticket.passenger || "",
+    date: ticket.date || "",
+    memory: ticket.memory || "",
+    ombreStart: ticket.ombreStart || DEFAULT_OMBRE.start,
+    ombreEnd: ticket.ombreEnd || DEFAULT_OMBRE.end,
+    typeColor: ticket.typeColor || DEFAULT_TYPE_COLOR,
+    texts: texts.map((item) => ({ id: item.id, body: String(item.body || "").trim() })),
+    voices: voiceRecords,
+    files: fileRecords,
+  });
+}
+
+async function fetchSavedMedia(code) {
+  await ensureApi();
+  if (apiAvailable) {
+    try {
+      const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`));
+      if (response.ok) return await response.json();
+    } catch {
+      /* use the copy saved in this browser */
+    }
+  }
+  try {
+    const local = await readLocalMedia(code);
+    if (local) return local;
+  } catch {
+    /* nothing stored in this browser */
+  }
+  return emptyMedia(code);
 }
 
 function itemsFromSaved(saved) {
@@ -332,8 +442,8 @@ function itemsFromSaved(saved) {
       src: voice.filename ? mediaSrc(saved.code, voice.filename) : "",
       type: voice.type || "audio/webm",
       title: voice.title || "",
-      name: voice.filename || "",
-      blob: null,
+      name: voice.name || voice.filename || "",
+      blob: voice.blob || null,
     });
   });
   (saved.files || []).forEach((file) => {
@@ -343,7 +453,7 @@ function itemsFromSaved(saved) {
       name: file.name || "Attachment",
       type: file.type || "",
       src: file.filename ? mediaSrc(saved.code, file.filename) : "",
-      blob: null,
+      blob: file.blob || null,
     });
   });
   return items;
@@ -658,23 +768,42 @@ async function saveMemoryPage() {
       }
     }
   }
-  setMemoryStatus("Saving…");
-  try {
-    const response = await fetch(`/api/media/${encodeURIComponent(currentMemoryCode)}`, {
-      method: "POST",
-      body: data,
-    });
-    if (!response.ok) throw new Error("save failed");
-    const saved = await response.json();
-    memoryItems = itemsFromSaved(saved);
-    renderMemoryList();
+  const markSaved = () => {
     memoryEls.save.textContent = "Saved";
     setMemoryStatus("");
     window.setTimeout(() => {
       if (memoryEls.save.textContent === "Saved") memoryEls.save.textContent = "Save";
     }, 1400);
+  };
+  setMemoryStatus("Saving…");
+  await ensureApi();
+  if (apiAvailable) {
+    try {
+      const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(currentMemoryCode)}`), {
+        method: "POST",
+        body: data,
+      });
+      if (!response.ok) throw new Error("save failed");
+      const saved = await response.json();
+      memoryItems = itemsFromSaved(saved);
+      renderMemoryList();
+      markSaved();
+      return;
+    } catch {
+      /* store the extras in this browser instead */
+    }
+  }
+  try {
+    await storeMediaLocally(
+      currentMemoryCode,
+      ticket,
+      memoryItems.filter((item) => item.kind === "text" && String(item.body || "").trim()),
+      memoryItems.filter((item) => item.kind === "voice"),
+      memoryItems.filter((item) => item.kind === "file")
+    );
+    markSaved();
   } catch {
-    setMemoryStatus("Could not save. Keep the local server running, then try again.");
+    setMemoryStatus("Could not save the extras on this browser.");
   }
 }
 
@@ -1604,9 +1733,18 @@ async function saveDraftMedia(code, ticket, force = false) {
     if (!blob) continue;
     data.append(`file-${item.id}`, blob, item.name || "image");
   }
+  await ensureApi();
+  if (apiAvailable) {
+    try {
+      const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`), { method: "POST", body: data });
+      if (response.ok) return true;
+    } catch {
+      /* the published site has no ticket server */
+    }
+  }
   try {
-    const response = await fetch(`/api/media/${encodeURIComponent(code)}`, { method: "POST", body: data });
-    return response.ok;
+    await storeMediaLocally(code, ticket, texts, voices, files);
+    return true;
   } catch {
     return false;
   }
@@ -2008,7 +2146,7 @@ form.addEventListener("submit", async (event) => {
   };
   const mediaSaved = await saveDraftMedia(code, ticket, existingIndex >= 0);
   if (!mediaSaved) {
-    setScanStatus("Could not save the extras. Keep the local server running, then try again.");
+    setScanStatus("Could not save the extras on this browser.");
     return;
   }
   if (existingIndex >= 0) tickets[existingIndex] = ticket;
