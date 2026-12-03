@@ -1218,7 +1218,7 @@ a.ticket-qr {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 64px minmax(0, 920px) 64px;
+  grid-template-columns: 64px minmax(0, 1fr) 64px;
   grid-template-rows: minmax(0, 1fr);
   justify-content: center;
   align-items: stretch;
@@ -1301,14 +1301,15 @@ a.ticket-qr {
   text-decoration: none;
   color: inherit;
   cursor: pointer;
+  container-type: size;
 }
 
 .ticket-card .ticket {
   pointer-events: none;
-  width: auto;
-  height: 100%;
-  max-width: min(4in, 100%);
-  max-height: 6in;
+  width: min(100cqi, calc(100cqb * 4 / 6));
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
   aspect-ratio: 4 / 6;
 }
 
@@ -1331,7 +1332,7 @@ a.ticket-qr {
 
 .print-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 156px);
+  grid-template-columns: repeat(auto-fill, 260px);
   justify-content: center;
   gap: 32px 28px;
   align-items: start;
@@ -1862,7 +1863,7 @@ a.ticket-qr {
 
 @media (max-width: 900px) {
   .ticket-card .ticket {
-    width: min(4in, 100%);
+    width: 100%;
     height: auto;
     max-height: none;
   }
@@ -1912,6 +1913,7 @@ a.ticket-qr {
 
   .ticket-card {
     height: auto;
+    container-type: normal;
   }
 
   .ticket-tools {
