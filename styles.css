@@ -291,12 +291,12 @@ body.is-routing {
 }
 
 .scan-note {
-  max-width: 16em;
+  max-width: 18em;
   margin: 0 0 18px;
   font-family: "Helvetica Neue", HelveticaNeue, Helvetica, Arial, sans-serif;
-  font-weight: 400;
-  font-size: 16px;
-  line-height: 1.25;
+  font-weight: 700;
+  font-size: 22px;
+  line-height: 1.2;
 }
 
 .scan-add {
@@ -311,8 +311,8 @@ body.is-routing {
   border: none;
   padding: 0;
   font-family: "Helvetica Neue", HelveticaNeue, Helvetica, Arial, sans-serif;
-  font-weight: 400;
-  font-size: 16px;
+  font-weight: 700;
+  font-size: 22px;
   line-height: 1.2;
   color: var(--black);
   cursor: pointer;
