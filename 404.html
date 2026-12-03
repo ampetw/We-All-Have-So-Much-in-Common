@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>We All Have So Much in Common</title>
+    <script>
+      (function () {
+        var parts = location.pathname.split("/").filter(Boolean);
+        var marker = parts.indexOf("m");
+        var code = marker >= 0 ? parts[marker + 1] : "";
+        var edit = marker >= 0 && parts[marker + 2] === "edit";
+        var base = marker >= 0 ? parts.slice(0, marker).join("/") : parts.slice(0, -1).join("/");
+        var target = location.origin + "/" + (base ? base + "/" : "");
+        if (code) {
+          target += "?m=" + encodeURIComponent(code);
+          if (edit) target += "&edit=1";
+        }
+        location.replace(target);
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

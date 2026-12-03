@@ -58,7 +58,18 @@ let apiAvailable = false;
 let apiReady = null;
 
 function ticketLink(code) {
-  return `${shareOrigin}/m/${encodeURIComponent(code)}`;
+  const root = (apiAvailable ? shareOrigin : siteRoot()).replace(/\/$/, "");
+  return `${root}/?m=${encodeURIComponent(code)}`;
+}
+
+function absorbTicketQuery() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get("m");
+  if (!code) return;
+  const edit = params.get("edit") === "1" ? "/edit" : "";
+  let path = location.pathname.replace(/index\.html$/i, "");
+  if (!path.endsWith("/")) path += "/";
+  history.replaceState(null, "", `${path}#/m/${encodeURIComponent(code)}${edit}`);
 }
 
 function ensureApi() {
@@ -1906,7 +1917,7 @@ function resetEditor() {
 
 function parseRoute() {
   const path = (location.pathname.replace(/\/+$/, "") || "/");
-  const pathMatch = path.match(/^\/m\/([^/]+)(?:\/(edit))?$/i);
+  const pathMatch = path.match(/(?:^|\/)m\/([^/]+)(?:\/(edit))?$/i);
   if (pathMatch) {
     return {
       view: "memory",
@@ -2158,8 +2169,10 @@ form.addEventListener("submit", async (event) => {
 });
 
 window.addEventListener("hashchange", route);
+absorbTicketQuery();
 loadShareOrigin().then(() => {
   refreshEditorQr();
   if (document.body.dataset.view === "community") renderCommunity();
+  if (document.body.dataset.view === "print") renderPrintGrid();
 });
 route();
