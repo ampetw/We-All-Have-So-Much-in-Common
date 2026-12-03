@@ -104,13 +104,18 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
+    def _write(self, data: bytes):
+        if getattr(self, "_suppress_body", False):
+            return
+        self.wfile.write(data)
+
     def send_json(self, payload, status=200):
         data = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        self._write(data)
 
     def send_index(self):
         path = ROOT / "index.html"
@@ -119,46 +124,85 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self._write(body)
 
-    def do_GET(self):
+    def _request_path(self) -> str:
         path = unquote(self.path.split("?", 1)[0])
+        for prefix in (
+            share_origin(),
+            f"http://127.0.0.1:{PORT}",
+            f"http://localhost:{PORT}",
+        ):
+            if path.startswith(prefix):
+                path = path[len(prefix) :] or "/"
+                break
+        return path
+
+    def _redirect(self, location: str):
+        if "?" in self.path:
+            location += "?" + self.path.split("?", 1)[1]
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _serve_app(self, path: str) -> bool:
+        # Phone scanners often keep the old "#/m/code" link as a real path.
+        if path.startswith("/#/"):
+            self._redirect(path[2:] or "/")
+            return True
         if path == "/api/origin":
             self.send_json({"origin": share_origin(), "local": f"http://127.0.0.1:{PORT}"})
-            return
+            return True
         media_meta = re.match(r"^/api/media/([^/]+)/?$", path)
         if media_meta:
             code = safe_code(media_meta.group(1))
             if not code:
                 self.send_json({"error": "invalid code"}, 400)
-                return
+                return True
             meta_path = DATA / code / "meta.json"
             if not meta_path.exists():
                 self.send_json({"error": "not found"}, 404)
-                return
+                return True
             self.send_json(json.loads(meta_path.read_text(encoding="utf-8")))
-            return
+            return True
         media_file = re.match(r"^/media/([^/]+)/([^/]+)$", path)
         if media_file:
             code = safe_code(media_file.group(1))
             name = Path(media_file.group(2)).name
             if not code or name.startswith("."):
                 self.send_error(400)
-                return
+                return True
             file_path = DATA / code / name
             if not file_path.exists() or not file_path.is_file():
                 self.send_error(404)
-                return
+                return True
             ctype = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
             data = file_path.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
-            self.wfile.write(data)
-            return
-        if path == "/" or path.startswith("/m/"):
+            self._write(data)
+            return True
+        if path == "/" or path == "/m" or path.startswith("/m/"):
             self.send_index()
+            return True
+        return False
+
+    def do_HEAD(self):
+        # Scanners probe the QR link with HEAD. The default handler looks for a
+        # file named "m/<code>" and answers 404, which is the page the phone shows.
+        self._suppress_body = True
+        try:
+            if self._serve_app(self._request_path()):
+                return
+            super().do_HEAD()
+        finally:
+            self._suppress_body = False
+
+    def do_GET(self):
+        if self._serve_app(self._request_path()):
             return
         super().do_GET()
 
