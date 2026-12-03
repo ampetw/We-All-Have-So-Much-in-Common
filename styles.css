@@ -99,6 +99,10 @@ body.is-routing {
   .view.is-entering {
     animation: none;
   }
+
+  .community-menu {
+    transition: none;
+  }
 }
 
 /* —— Home: MacBook Air 15 full screen —— */
@@ -302,9 +306,11 @@ body.is-routing {
 
 .scan-add {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 8px 28px;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 16px;
+  width: 100%;
   margin: 0 0 16px;
 }
 
@@ -1331,18 +1337,22 @@ a.ticket-qr {
   z-index: 3;
   left: 50%;
   top: 58%;
-  width: min(220px, calc(100% - 28px));
-  transform: translate(-50%, -50%);
+  width: min(280px, calc(100% - 20px));
+  transform: translate(-50%, calc(-50% + 22px));
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 16px 18px;
+  gap: 14px;
+  padding: 22px 24px;
   background: var(--cream);
   border: 1.5px solid var(--black);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  transition:
+    opacity 220ms ease,
+    transform 220ms ease,
+    visibility 220ms ease;
 }
 
 .ticket-card:hover,
@@ -1355,12 +1365,13 @@ a.ticket-qr {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
+  transform: translate(-50%, -50%);
 }
 
 .community-menu-link {
   font-family: var(--sans);
   font-weight: 700;
-  font-size: clamp(18px, 2.2vw, 28px);
+  font-size: clamp(24px, 2.8vw, 36px);
   line-height: 1.1;
   letter-spacing: -0.02em;
   color: var(--black);
@@ -1392,17 +1403,17 @@ a.ticket-qr {
 .community-print-note {
   position: absolute;
   left: 50%;
-  top: calc(100% + 10px);
+  top: calc(100% + 12px);
   z-index: 5;
-  width: 210px;
+  width: 240px;
   transform: translateX(-50%);
-  padding: 10px 12px;
+  padding: 12px 14px;
   background: var(--cream);
   color: var(--black);
   border: 1.5px solid var(--black);
   font-family: var(--sans);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.2;
   letter-spacing: -0.02em;
   text-align: center;
