@@ -1320,7 +1320,7 @@ function paintTicketQrs(root) {
 
 function ticketCardMarkup(ticket) {
   return `
-    <a class="ticket-card" href="#/edit/${encodeURIComponent(ticket.code)}">
+    <a class="ticket-card" href="#/m/${encodeURIComponent(ticket.code)}">
       <div
         class="ticket"
         data-code="${escapeHtml(ticket.code)}"

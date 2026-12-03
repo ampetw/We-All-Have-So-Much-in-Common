@@ -507,10 +507,27 @@ p.scan-voice-label {
 .view-memory:not(.is-editable) {
   background: var(--cream);
   background-image: none;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 28px 48px 32px;
 }
 
 .view-memory:not(.is-editable) .memory-card {
-  max-width: 560px;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  border: none;
+  padding: 12px 0 0;
+  overflow: auto;
+  background: transparent;
+}
+
+.view-memory:not(.is-editable) .memory-list {
+  max-width: none;
 }
 
 .view-memory .scan-field p.is-empty {
@@ -1494,6 +1511,17 @@ a.ticket-qr {
   letter-spacing: -0.02em;
 }
 
+.view-memory .memory-preview-back {
+  display: block;
+  width: max-content;
+  margin: 0 0 8px auto;
+  align-self: flex-end;
+}
+
+.view-memory.is-editable .memory-preview-back {
+  display: none;
+}
+
 .view-memory .memory-save {
   margin: 0;
   background: none;
@@ -1710,6 +1738,13 @@ a.ticket-qr {
       color-mix(in srgb, var(--ombre-start) 42%, var(--ombre-end)) 48%,
       var(--ombre-end) 100%
     );
+  }
+
+  .view-memory:not(.is-editable) {
+    padding: 16px max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+    background: var(--cream);
+    background-image: none;
   }
 
   .view-memory .back-link,
