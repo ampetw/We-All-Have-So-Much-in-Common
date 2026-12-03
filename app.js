@@ -1639,6 +1639,7 @@ function setDraftVoiceButton(recording) {
   const button = document.querySelector("[data-scan-voice]");
   if (!button) return;
   button.textContent = recording ? "stop recording" : "add voice memo";
+  button.classList.toggle("is-recording", recording);
 }
 
 function stopDraftVoice() {

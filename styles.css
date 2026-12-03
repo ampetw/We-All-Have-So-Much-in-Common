@@ -295,7 +295,7 @@ body.is-routing {
   margin: 0 0 18px;
   font-family: "Helvetica Neue", HelveticaNeue, Helvetica, Arial, sans-serif;
   font-weight: 700;
-  font-size: 32px;
+  font-size: calc(32px + 4pt);
   line-height: 1.15;
 }
 
@@ -325,6 +325,12 @@ body.is-routing {
 .scan-remove:focus-visible {
   color: var(--pink);
   outline: none;
+}
+
+.scan-add button.is-recording,
+.scan-add button.is-recording:hover,
+.scan-add button.is-recording:focus-visible {
+  color: #e10600;
 }
 
 .scan-status {
@@ -1613,7 +1619,6 @@ a.ticket-qr {
   transition: transform 180ms ease, color 180ms ease;
 }
 
-.memory-add button.is-recording,
 .memory-add button:hover,
 .memory-add button:focus-visible,
 .view-memory .back-link:hover,
@@ -1624,6 +1629,12 @@ a.ticket-qr {
 .memory-file-link:hover {
   color: var(--pink);
   outline: none;
+}
+
+.memory-add button.is-recording,
+.memory-add button.is-recording:hover,
+.memory-add button.is-recording:focus-visible {
+  color: #e10600;
 }
 
 .memory-add button:hover,
