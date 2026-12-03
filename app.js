@@ -1320,7 +1320,7 @@ function paintTicketQrs(root) {
 
 function ticketCardMarkup(ticket) {
   return `
-    <a class="ticket-card" href="#/ticket/${encodeURIComponent(ticket.code)}">
+    <a class="ticket-card" href="#/edit/${encodeURIComponent(ticket.code)}">
       <div
         class="ticket"
         data-code="${escapeHtml(ticket.code)}"
@@ -1548,8 +1548,10 @@ async function startDraftVoice() {
 }
 
 let draftSaveTimer = 0;
+let suppressDraftSave = false;
 
 function scheduleDraftSave() {
+  if (suppressDraftSave) return;
   window.clearTimeout(draftSaveTimer);
   draftSaveTimer = window.setTimeout(() => {
     const hasContent = draftItems.some((item) => item.kind !== "text" || String(item.body || "").trim());
@@ -1558,11 +1560,26 @@ function scheduleDraftSave() {
   }, 300);
 }
 
-async function saveDraftMedia(code, ticket) {
+async function fileBlob(item) {
+  if (item.blob) return item.blob;
+  if (!item.src) return null;
+  try {
+    const response = await fetch(item.src);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    item.blob = blob;
+    if (!item.type) item.type = blob.type;
+    return blob;
+  } catch {
+    return null;
+  }
+}
+
+async function saveDraftMedia(code, ticket, force = false) {
   const texts = draftItems.filter((item) => item.kind === "text" && item.body.trim());
   const voices = draftItems.filter((item) => item.kind === "voice");
   const files = draftItems.filter((item) => item.kind === "file");
-  if (!texts.length && !voices.length && !files.length) return true;
+  if (!texts.length && !voices.length && !files.length && !force) return true;
   const payload = {
     code,
     place: ticket.place || "",
@@ -1578,10 +1595,14 @@ async function saveDraftMedia(code, ticket) {
   const data = new FormData();
   data.append("meta", JSON.stringify(payload));
   for (const item of voices) {
-    data.append(`voice-${item.id}`, item.blob, item.name || `${item.id}.webm`);
+    const blob = await fileBlob(item);
+    if (!blob) continue;
+    data.append(`voice-${item.id}`, blob, item.name || `${item.id}.webm`);
   }
   for (const item of files) {
-    data.append(`file-${item.id}`, item.blob, item.name || "image");
+    const blob = await fileBlob(item);
+    if (!blob) continue;
+    data.append(`file-${item.id}`, blob, item.name || "image");
   }
   try {
     const response = await fetch(`/api/media/${encodeURIComponent(code)}`, { method: "POST", body: data });
@@ -1662,8 +1683,70 @@ function bindScanPreview() {
   renderScanPreview();
 }
 
+let editorLoadToken = 0;
+
+async function loadEditorTicket(code) {
+  const ticket = loadTickets().find((item) => item.code === code);
+  if (!ticket) {
+    location.hash = "#/community";
+    return;
+  }
+  if (editingId === ticket.id && editorCode === ticket.code) {
+    setEditorChrome(true);
+    refreshEditorQr();
+    renderEditorPattern();
+    renderScanFields();
+    return;
+  }
+  const token = ++editorLoadToken;
+  window.clearTimeout(draftSaveTimer);
+  stopDraftVoice();
+  editingId = ticket.id;
+  editorCode = ticket.code;
+  placeStub.value = ticket.place || "";
+  placeMain.value = placeStub.value;
+  passengerStub.value = ticket.passenger || "";
+  passengerMain.value = passengerStub.value;
+  writeDateValues(splitDateDigits(ticket.date || ""));
+  draftDesign = cleanDesign(ticket.design);
+  draftDesignMode = ticket.designMode === "symbol" ? "symbol" : "pattern";
+  designShapes = draftDesign.map((shape) => cloneDesignShape(shape));
+  selectedShapeId = designShapes[0]?.id || null;
+  setDesignMode(draftDesignMode);
+  setEditorChrome(true);
+  refreshEditorQr();
+  syncTicket();
+  renderEditorPattern();
+  suppressDraftSave = true;
+  draftItems = [];
+  renderScanPreview();
+  suppressDraftSave = false;
+  const saved = await fetchSavedMedia(code);
+  if (token !== editorLoadToken) return;
+  const items = itemsFromSaved(saved);
+  await Promise.all(items.map((item) => (item.kind === "text" ? null : fileBlob(item))));
+  if (token !== editorLoadToken) return;
+  draftItems = items;
+  suppressDraftSave = true;
+  renderScanPreview();
+  suppressDraftSave = false;
+}
+
+function setEditorChrome(editing) {
+  const submit = document.querySelector(".view-new .submit-link");
+  const back = document.querySelector(".view-new .back-link");
+  if (submit) submit.textContent = editing ? "Save Ticket" : "Add Ticket";
+  if (back) {
+    back.href = editing ? "#/community" : "#/";
+    back.textContent = editing ? "Back" : "Home";
+  }
+}
+
 function resetEditor() {
   window.clearTimeout(draftSaveTimer);
+  editorLoadToken += 1;
+  editingId = null;
+  setEditorChrome(false);
   form.reset();
   placeMain.value = "";
   passengerMain.value = "";
@@ -1705,6 +1788,10 @@ function parseRoute() {
   const ticketMatch = hash.match(/^\/ticket\/([^/?#]+)\/?$/);
   if (ticketMatch) {
     return { view: "ticket", code: decodeURIComponent(ticketMatch[1]) };
+  }
+  const editMatch = hash.match(/^\/edit\/([^/?#]+)\/?$/);
+  if (editMatch) {
+    return { view: "new", code: decodeURIComponent(editMatch[1]), editing: true };
   }
   if (hash === "/" || hash === "") return { view: "home" };
   const name = hash.replace(/^\//, "");
@@ -1776,6 +1863,7 @@ function prepareView(viewName, parsed) {
   if (viewName === "community") renderCommunity();
   if (viewName === "ticket") renderTicketView(parsed.code);
   if (viewName === "new") {
+    if (parsed.code) loadEditorTicket(parsed.code);
     requestAnimationFrame(() => {
       refreshEditorQr();
       renderEditorPattern();
@@ -1838,6 +1926,16 @@ function route() {
   stopActiveMedia();
   settleMotion();
   const parsed = parseRoute();
+  if (
+    parsed.view === "new" &&
+    !parsed.code &&
+    editingId &&
+    activeViewName &&
+    activeViewName !== "design" &&
+    activeViewName !== "new"
+  ) {
+    resetEditor();
+  }
   const viewName = parsed.view;
   const nextKey = routeKey(parsed);
   const next = views[viewName];
@@ -1870,6 +1968,7 @@ function route() {
 }
 
 let editorCode = makeCode();
+let editingId = null;
 syncTicket();
 refreshEditorQr();
 bindAddMedia();
@@ -1892,8 +1991,10 @@ form.addEventListener("submit", async (event) => {
 
   stopDraftVoice();
   const code = editorCode;
+  const tickets = loadTickets();
+  const existingIndex = tickets.findIndex((item) => item.code === code || item.id === editingId);
   const ticket = {
-    id: loadTickets().reduce((max, item) => Math.max(max, item.id || 0), 0) + 1,
+    id: existingIndex >= 0 ? tickets[existingIndex].id : tickets.reduce((max, item) => Math.max(max, item.id || 0), 0) + 1,
     place,
     date: getDateValue(),
     passenger,
@@ -1905,13 +2006,13 @@ form.addEventListener("submit", async (event) => {
     designMode: draftDesignMode,
     code,
   };
-  const mediaSaved = await saveDraftMedia(code, ticket);
+  const mediaSaved = await saveDraftMedia(code, ticket, existingIndex >= 0);
   if (!mediaSaved) {
     setScanStatus("Could not save the extras. Keep the local server running, then try again.");
     return;
   }
-  const tickets = loadTickets();
-  tickets.push(ticket);
+  if (existingIndex >= 0) tickets[existingIndex] = ticket;
+  else tickets.push(ticket);
   saveTickets(tickets);
   resetEditor();
   communityPage = 0;

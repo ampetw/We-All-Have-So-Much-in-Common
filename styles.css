@@ -1287,8 +1287,9 @@ a.ticket-qr {
 
 .print-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 28px;
+  grid-template-columns: repeat(auto-fill, 156px);
+  justify-content: center;
+  gap: 32px 28px;
   align-items: start;
 }
 
@@ -1299,6 +1300,8 @@ a.ticket-qr {
 
 .print-card {
   display: block;
+  position: relative;
+  z-index: 0;
   width: 100%;
   margin: 0;
   padding: 0;
@@ -1307,11 +1310,31 @@ a.ticket-qr {
   color: inherit;
   cursor: pointer;
   text-align: left;
+  transition: transform 0.18s ease;
 }
 
 .print-card .ticket {
   width: 100%;
   pointer-events: none;
+}
+
+.print-card .ticket-place {
+  font-size: clamp(14px, 16.5cqi, 84px);
+}
+
+.print-card .ticket-meta-field span {
+  font-size: clamp(7px, 3.6cqi, 18px);
+}
+
+.print-card .ticket-date,
+.print-card .ticket-passenger {
+  font-size: clamp(8px, 5cqi, 26px);
+}
+
+.print-card:hover,
+.print-card:focus-visible {
+  transform: scale(1.08);
+  z-index: 2;
 }
 
 .print-card:hover .ticket-body,
@@ -1352,6 +1375,12 @@ a.ticket-qr {
 
   body.is-printing .print-grid {
     display: block;
+  }
+
+  body.is-printing .print-card,
+  body.is-printing .print-card:hover,
+  body.is-printing .print-card:focus-visible {
+    transform: none;
   }
 
   body.is-printing .print-card.is-print-target {
