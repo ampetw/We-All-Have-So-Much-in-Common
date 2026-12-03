@@ -62,10 +62,13 @@ function ticketLink(code) {
   return `${root}/?m=${encodeURIComponent(code)}`;
 }
 
+let openedFromQr = false;
+
 function absorbTicketQuery() {
   const params = new URLSearchParams(location.search);
   const code = params.get("m");
   if (!code) return;
+  openedFromQr = true;
   const edit = params.get("edit") === "1" ? "/edit" : "";
   let path = location.pathname.replace(/index\.html$/i, "");
   if (!path.endsWith("/")) path += "/";
@@ -651,10 +654,13 @@ function renderMemoryList() {
 }
 
 async function openMemoryPage(code, editable) {
+  const fromQr = openedFromQr;
+  openedFromQr = false;
   stopActiveMedia();
   forgetObjectUrls();
   currentMemoryCode = code;
   memoryEditable = Boolean(editable);
+  memoryView.classList.toggle("is-qr-scan", fromQr && !memoryEditable);
   const saved = await fetchSavedMedia(code);
   const ticket = findTicketByCode(code) || saved;
   const published = loadTickets().some((item) => item.code === code);

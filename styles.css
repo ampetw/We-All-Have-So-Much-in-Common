@@ -531,6 +531,26 @@ p.scan-voice-label {
   max-width: none;
 }
 
+.view-memory:not(.is-editable) .memory-preview-back {
+  font-size: 32px;
+}
+
+.view-memory:not(.is-editable) .memory-card .memory-header h1 {
+  font-size: clamp(56px, 10cqi, 104px);
+}
+
+.view-memory:not(.is-editable) .scan-field span {
+  font-size: 28px;
+}
+
+.view-memory:not(.is-editable) .scan-field p,
+.view-memory:not(.is-editable) .memory-item-text,
+.view-memory:not(.is-editable) .scan-voice-label,
+.view-memory:not(.is-editable) .memory-file-link,
+.view-memory:not(.is-editable) .memory-empty {
+  font-size: 34px;
+}
+
 .view-memory .scan-field p.is-empty {
   color: color-mix(in srgb, var(--type-color) 38%, transparent);
 }
@@ -1519,7 +1539,8 @@ a.ticket-qr {
   align-self: flex-end;
 }
 
-.view-memory.is-editable .memory-preview-back {
+.view-memory.is-editable .memory-preview-back,
+.view-memory.is-qr-scan .memory-preview-back {
   display: none;
 }
 
