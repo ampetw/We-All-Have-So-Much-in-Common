@@ -59,7 +59,7 @@ let storageAvailable = false;
 let apiReady = null;
 
 const SHARE_STORE_KEY = "wahsmic-shares-v1";
-const QR_SHARE_MAX = 220;
+const QR_SHARE_MAX = 400;
 
 function readShareStore() {
   try {
@@ -96,18 +96,9 @@ function base64UrlToBytes(value) {
 }
 
 async function encodeSharePayload(record) {
+  // Keep QR payloads uncompressed so iPhone Safari can always decode them.
   const json = JSON.stringify(record);
-  const raw = new TextEncoder().encode(json);
-  let bytes = raw;
-  if (typeof CompressionStream === "function") {
-    try {
-      const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"));
-      bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-    } catch {
-      bytes = raw;
-    }
-  }
-  return bytesToBase64Url(bytes);
+  return bytesToBase64Url(new TextEncoder().encode(json));
 }
 
 async function decodeSharePayload(encoded) {
@@ -118,7 +109,10 @@ async function decodeSharePayload(encoded) {
     if (typeof DecompressionStream === "function") {
       try {
         const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-        jsonBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+        const unzipped = new Uint8Array(await new Response(stream).arrayBuffer());
+        const asText = new TextDecoder().decode(unzipped);
+        JSON.parse(asText);
+        jsonBytes = unzipped;
       } catch {
         jsonBytes = bytes;
       }
@@ -225,16 +219,32 @@ function publicTicketOrigin() {
   return PUBLIC_SITE.replace(/\/$/, "");
 }
 
-function ticketLink(code) {
-  // QR opens the live site and carries a short share payload so place / date /
-  // passenger still show on a phone that has never saved that ticket locally.
+function ticketFieldsFrom(ticket) {
+  return {
+    place: String(ticket?.place || "").trim().slice(0, 24),
+    passenger: String(ticket?.passenger || "").trim().slice(0, 24),
+    date: String(ticket?.date || "").trim().slice(0, 12),
+  };
+}
+
+function ticketLink(code, ticketHint) {
+  // QR opens the live site with plain place/date/name params so an iPhone scan
+  // can show the ticket even before server storage catches up.
   const root = publicTicketOrigin();
+  const ticket = ticketHint || findTicketByCode(code) || readShareStore()[code]?.record || {};
+  const fields = ticketFieldsFrom(ticket);
+  const params = new URLSearchParams();
+  params.set("m", code);
+  if (fields.place) params.set("p", fields.place);
+  if (fields.passenger) params.set("n", fields.passenger);
+  if (fields.date) params.set("d", fields.date);
   const encoded = rememberedShareEncoded(code);
-  const share = encoded ? `&s=${encodeURIComponent(encoded)}` : "";
-  return `${root}/?m=${encodeURIComponent(code)}${share}`;
+  if (encoded) params.set("s", encoded);
+  return `${root}/?${params.toString()}`;
 }
 
 let openedFromQr = false;
+let pendingQrFields = null;
 
 function absorbTicketQuery() {
   const params = new URLSearchParams(location.search);
@@ -248,11 +258,43 @@ function absorbTicketQuery() {
       /* ignore */
     }
   }
+  const fields = {
+    code,
+    place: String(params.get("p") || "").trim(),
+    passenger: String(params.get("n") || "").trim(),
+    date: String(params.get("d") || "").trim(),
+  };
+  if (fields.place || fields.passenger || fields.date) {
+    pendingQrFields = fields;
+    try {
+      sessionStorage.setItem(`wahsmic-fields-${code}`, JSON.stringify(fields));
+    } catch {
+      /* ignore */
+    }
+  }
   openedFromQr = true;
   const edit = params.get("edit") === "1" ? "/edit" : "";
   let path = location.pathname.replace(/index\.html$/i, "");
   if (!path.endsWith("/")) path += "/";
   history.replaceState(null, "", `${path}#/m/${encodeURIComponent(code)}${edit}`);
+}
+
+function readPendingQrFields(code) {
+  if (pendingQrFields?.code === code) return pendingQrFields;
+  try {
+    const raw = sessionStorage.getItem(`wahsmic-fields-${code}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      code,
+      place: String(parsed.place || "").trim(),
+      passenger: String(parsed.passenger || "").trim(),
+      date: String(parsed.date || "").trim(),
+    };
+  } catch {
+    return null;
+  }
 }
 
 function ensureApi(force = false) {
@@ -411,8 +453,14 @@ async function publishTickets(tickets) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(tickets),
     });
-    return response.ok;
-  } catch {
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      console.warn("Ticket publish failed:", payload.error || response.status);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.warn("Ticket publish failed:", error);
     return false;
   }
 }
@@ -676,12 +724,13 @@ function bindAddMedia() {
 }
 
 async function refreshEditorQr() {
+  const snapshot = snapshotEditor();
   try {
-    await cacheShareRecord(snapshotEditor(), draftItems);
+    await cacheShareRecord(snapshot, draftItems);
   } catch {
     /* keep the previous share payload if caching fails */
   }
-  const url = ticketLink(editorCode);
+  const url = ticketLink(editorCode, snapshot);
   if (editorQr) editorQr.href = url;
   if (addMediaLink) addMediaLink.href = `#/m/${editorCode}/edit`;
   if (editorQr) editorQr.dataset.url = url;
@@ -779,18 +828,24 @@ function upsertTicketLocally(ticket) {
 }
 
 async function hydrateTicketFromShare(code) {
-  if (!code || findTicketByCode(code)) return findTicketByCode(code);
+  if (!code) return null;
+  const existing = findTicketByCode(code);
+  const queued = readPendingQrFields(code);
   const shared = await readShareMedia(code);
-  if (!shared) return null;
-  if (!(shared.place || shared.passenger || shared.date)) return null;
+  const place = existing?.place || queued?.place || shared?.place || "";
+  const passenger = existing?.passenger || queued?.passenger || shared?.passenger || "";
+  const date = existing?.date || queued?.date || shared?.date || "";
+  if (!(place || passenger || date)) return existing || null;
+  if (pendingQrFields?.code === code) pendingQrFields = null;
   return upsertTicketLocally({
+    ...(existing || {}),
     code,
-    place: shared.place || "",
-    passenger: shared.passenger || "",
-    date: shared.date || "",
-    typeColor: shared.typeColor || DEFAULT_TYPE_COLOR,
-    ombreStart: shared.ombreStart || DEFAULT_OMBRE.start,
-    ombreEnd: shared.ombreEnd || DEFAULT_OMBRE.end,
+    place,
+    passenger,
+    date,
+    typeColor: existing?.typeColor || shared?.typeColor || DEFAULT_TYPE_COLOR,
+    ombreStart: existing?.ombreStart || shared?.ombreStart || DEFAULT_OMBRE.start,
+    ombreEnd: existing?.ombreEnd || shared?.ombreEnd || DEFAULT_OMBRE.end,
   });
 }
 
@@ -2315,9 +2370,14 @@ async function paintTicketQrs(root) {
     const code = card.dataset.code;
     if (!holder || !code) continue;
     await ensureShareForCode(code);
+    const ticket = findTicketByCode(code) || readShareStore()[code]?.record || { code };
     // Clear any cached QR so the share payload is included for new tickets.
     qrPixels.delete(holder);
-    paintQr(holder, ticketLink(code), card.style.getPropertyValue("--type-color").trim() || DEFAULT_TYPE_COLOR);
+    paintQr(
+      holder,
+      ticketLink(code, ticket),
+      card.style.getPropertyValue("--type-color").trim() || DEFAULT_TYPE_COLOR
+    );
   }
   requestAnimationFrame(() => fitPlaceNames(root));
 }
@@ -3080,16 +3140,21 @@ async function saveEditorTicket() {
   await cacheShareRecord(ticket, draftItems);
   if (existingIndex >= 0) tickets[existingIndex] = ticket;
   else tickets.push(ticket);
-  await saveTickets(tickets);
+  const published = await saveTickets(tickets);
   const saved = loadTickets().find((item) => item.code === code);
   if (!saved) {
     setScanStatus("Ticket did not save in this browser. Try again.");
     return false;
   }
+  await cacheShareRecord(saved, draftItems);
   const ranked = communityTickets();
   const savedIndex = ranked.findIndex((item) => item.code === code);
   communityPage = Math.floor(Math.max(0, savedIndex) / COMMUNITY_PAGE_SIZE);
-  setScanStatus("");
+  if (!published && storageAvailable) {
+    setScanStatus("Saved on this device, but not to the live site yet. Check GITHUB_TOKEN.");
+  } else {
+    setScanStatus("");
+  }
   resetEditor();
   return true;
 }
@@ -3106,6 +3171,9 @@ absorbTicketQuery();
 (async () => {
   await loadShareOrigin();
   await syncTicketsCatalog();
+  if (pendingQrFields?.code) {
+    await hydrateTicketFromShare(pendingQrFields.code);
+  }
   await route();
   refreshEditorQr();
   if (document.body.dataset.view === "community") renderCommunity();
