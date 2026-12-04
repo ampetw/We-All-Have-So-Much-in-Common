@@ -1,0 +1,50 @@
+{
+  "code": "ezbhskj5",
+  "place": "SAYVILLE",
+  "passenger": "BONNIE + DON",
+  "date": "06/01/1955",
+  "memory": "",
+  "ombreStart": "#e9ca30",
+  "ombreEnd": "#e4451a",
+  "typeColor": "#000000",
+  "texts": [
+    {
+      "id": "t-mx892qaqbfcn",
+      "body": "Memories of Bonnie and her brother, Don. \nLong Island, NYC."
+    }
+  ],
+  "voices": [
+    {
+      "id": "v-sayville-1",
+      "filename": "voice-v-sayville-1.webm",
+      "type": "audio/webm",
+      "title": ""
+    },
+    {
+      "id": "v-sayville-2",
+      "filename": "voice-v-sayville-2.webm",
+      "type": "audio/webm",
+      "title": ""
+    },
+    {
+      "id": "v-sayville-3",
+      "filename": "voice-v-sayville-3.webm",
+      "type": "audio/webm",
+      "title": ""
+    }
+  ],
+  "files": [
+    {
+      "id": "f-sayville-family",
+      "filename": "file-f-sayville-family-file-f-sayville-family.jpg",
+      "name": "file-f-sayville-family.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "id": "f-sayville-extra",
+      "filename": "file-f-sayville-extra-file-f-sayville-extra.png",
+      "name": "file-f-sayville-extra.png",
+      "type": "image/png"
+    }
+  ]
+}
