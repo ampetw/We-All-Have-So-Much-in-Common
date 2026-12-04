@@ -857,24 +857,46 @@ async function hydrateTicketFromShare(code) {
 }
 
 function mediaSrc(code, filename) {
-  // Always load from the published media-data folder so images work on
-  // GitHub Pages and Vercel (the old /media/ API path does not exist there).
-  return new URL(
-    `media-data/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`,
-    `${siteRoot()}/`
-  ).href;
+  // Media files are written to the GitHub repo (and served on GitHub Pages).
+  // Vercel deploys often skip those commits, so always load assets from Pages.
+  return `${PUBLIC_SITE.replace(/\/$/, "")}/media-data/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
+}
+
+function normalizeAudioType(type, filename = "") {
+  const value = String(type || "").toLowerCase();
+  const name = String(filename || "").toLowerCase();
+  if (
+    value.includes("mp4") ||
+    value.includes("m4a") ||
+    value.includes("aac") ||
+    value.includes("mp4a") ||
+    name.endsWith(".m4a") ||
+    name.endsWith(".mp4") ||
+    name.endsWith(".aac")
+  ) {
+    return "audio/mp4";
+  }
+  if (value.includes("mpeg") || value.includes("mp3") || name.endsWith(".mp3")) return "audio/mpeg";
+  if (value.includes("wav") || name.endsWith(".wav")) return "audio/wav";
+  if (value.includes("ogg") || name.endsWith(".ogg")) return "audio/ogg";
+  if (value.includes("webm") || name.endsWith(".webm")) return "audio/webm";
+  return String(type || "").trim();
 }
 
 async function fetchStaticMedia(code) {
-  try {
-    const url = new URL(`media-data/${encodeURIComponent(code)}/meta.json`, `${siteRoot()}/`).href;
-    const response = await fetch(url, { cache: "no-store" });
-    if (!response.ok) return null;
-    const data = await response.json();
-    return data && typeof data === "object" ? data : null;
-  } catch {
-    return null;
+  const roots = [...new Set([siteRoot(), PUBLIC_SITE].map((root) => String(root || "").replace(/\/$/, "")).filter(Boolean))];
+  for (const root of roots) {
+    try {
+      const url = new URL(`media-data/${encodeURIComponent(code)}/meta.json`, `${root}/`).href;
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) continue;
+      const data = await response.json();
+      if (data && typeof data === "object") return data;
+    } catch {
+      /* try the next host */
+    }
   }
+  return null;
 }
 
 function emptyMedia(code) {
@@ -1085,7 +1107,7 @@ function itemsFromSaved(saved) {
       kind: "voice",
       id: voice.id || itemId("v"),
       src: voice.url || (voice.filename ? mediaSrc(saved.code, voice.filename) : ""),
-      type: voice.type || "audio/webm",
+      type: normalizeAudioType(voice.type, voice.filename || voice.name),
       title: voice.title || "",
       name: voice.name || voice.filename || "",
       blob: voice.blob || null,
@@ -1207,16 +1229,15 @@ function appendVoicePlayer(row, item, items, editable) {
   const audio = document.createElement("audio");
   audio.preload = "metadata";
   audio.playsInline = true;
+  audio.controls = false;
   audio.setAttribute("playsinline", "");
   audio.setAttribute("webkit-playsinline", "");
   const src = item.src || (item.blob ? useObjectUrl(item.blob) : "");
+  const audioType = normalizeAudioType(item.type, item.name || item.src);
   if (src) {
-    const source = document.createElement("source");
-    source.src = src;
-    if (item.type) source.type = item.type;
-    audio.appendChild(source);
-    // Fallback without type hint for browsers that reject odd MIME labels.
+    // Set src directly. Odd MIME labels like audio/mp4a-latm break iPhone.
     audio.src = src;
+    if (audioType) audio.setAttribute("type", audioType);
   }
   const wave = document.createElement("canvas");
   wave.className = "scan-wave";
