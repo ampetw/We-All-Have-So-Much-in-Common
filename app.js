@@ -14,7 +14,6 @@ const views = {
   ticket: document.getElementById("ticket-view"),
   memory: document.getElementById("memory"),
   design: document.getElementById("design"),
-  print: document.getElementById("print"),
   email: document.getElementById("email"),
 };
 
@@ -229,8 +228,12 @@ function absorbTicketQuery() {
   history.replaceState(null, "", `${path}#/m/${encodeURIComponent(code)}${edit}`);
 }
 
-function ensureApi() {
-  if (apiReady) return apiReady;
+function ensureApi(force = false) {
+  if (apiReady && !force) return apiReady;
+  if (force) {
+    apiReady = null;
+    apiAvailable = false;
+  }
   apiReady = (async () => {
     const bases = [""];
     for (const base of bases) {
@@ -247,6 +250,7 @@ function ensureApi() {
         /* this page is not being served by the ticket server */
       }
     }
+    apiAvailable = false;
   })();
   return apiReady;
 }
@@ -347,13 +351,26 @@ async function syncTicketsCatalog() {
   const remote = await fetchRemoteTickets();
   const local = loadTickets();
 
-  // Shared catalog is the source of truth on both local and GitHub Pages.
-  // Saving a ticket still publishes through saveTickets(); sync should not
-  // resurrect deleted tickets from an old localStorage copy.
+  // Merge published catalog with tickets saved in this browser so the
+  // GitHub Pages site keeps working without the local Python API.
   if (Array.isArray(remote)) {
-    const published = remote.map((ticket, index) => normalizeTicket(ticket, index));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(published));
-    return published;
+    const byCode = new Map();
+    remote.forEach((ticket, index) => {
+      const normalized = normalizeTicket(ticket, index);
+      if (normalized.code) byCode.set(normalized.code, normalized);
+    });
+    local.forEach((ticket) => {
+      const normalized = normalizeTicket(ticket);
+      if (!normalized.code) return;
+      const previous = byCode.get(normalized.code);
+      if (!previous || (normalized.id || 0) >= (previous.id || 0)) {
+        byCode.set(normalized.code, normalized);
+      }
+    });
+    const merged = [...byCode.values()].sort((a, b) => (a.id || 0) - (b.id || 0));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+    if (apiAvailable) await publishTickets(merged);
+    return merged;
   }
 
   if (local.length && apiAvailable) await publishTickets(local);
@@ -1797,67 +1814,31 @@ function bindDesign() {
   });
 }
 
-function renderPrintGrid() {
-  const root = document.getElementById("print-grid");
-  if (!root) return;
-  const tickets = communityTickets();
-  if (!tickets.length) {
-    root.innerHTML = `<p class="community-empty">No tickets yet.</p>`;
-    return;
-  }
-  root.innerHTML = tickets
-    .map(
-      (ticket) => `
-        <button type="button" class="print-card" data-print-ticket="${escapeHtml(ticket.code)}">
-          <div
-            class="ticket"
-            data-code="${escapeHtml(ticket.code)}"
-            style="--ombre-start: ${escapeHtml(ticket.ombreStart)}; --ombre-end: ${escapeHtml(ticket.ombreEnd)}; --type-color: ${escapeHtml(ticket.typeColor)}"
-          >${ticketMarkup(ticket)}</div>
-        </button>`
-    )
-    .join("");
-  paintTicketQrs(root);
-}
-
 function printTicket(code) {
-  const printView = views.print;
-  const wasHidden = printView?.hidden;
-  if (printView) {
-    printView.hidden = false;
-    printView.inert = false;
-  }
-  renderPrintGrid();
-  const card = [...document.querySelectorAll("#print-grid .print-card")].find((item) => item.dataset.printTicket === code);
-  if (!card) {
-    if (printView && wasHidden) {
-      printView.hidden = true;
-      printView.inert = true;
-    }
-    return;
-  }
-  document.querySelectorAll(".print-card").forEach((item) => item.classList.remove("is-print-target"));
-  card.classList.add("is-print-target");
+  const ticket = loadTickets().find((item) => item.code === code);
+  if (!ticket) return;
+  document.querySelectorAll(".print-sheet").forEach((node) => node.remove());
+  const sheet = document.createElement("div");
+  sheet.className = "print-sheet is-print-target";
+  sheet.setAttribute("aria-hidden", "true");
+  sheet.innerHTML = `
+    <div
+      class="ticket"
+      data-code="${escapeHtml(ticket.code)}"
+      style="--ombre-start: ${escapeHtml(ticket.ombreStart)}; --ombre-end: ${escapeHtml(ticket.ombreEnd)}; --type-color: ${escapeHtml(ticket.typeColor)}"
+    >${ticketMarkup(ticket)}</div>
+  `;
+  document.body.appendChild(sheet);
+  paintTicketQrs(sheet);
+  fitPlaceNames(sheet);
   document.body.classList.add("is-printing");
   const cleanup = () => {
     document.body.classList.remove("is-printing");
-    card.classList.remove("is-print-target");
-    if (printView && wasHidden) {
-      printView.hidden = true;
-      printView.inert = true;
-    }
+    sheet.remove();
     window.removeEventListener("afterprint", cleanup);
   };
   window.addEventListener("afterprint", cleanup);
   window.print();
-}
-
-function bindPrint() {
-  document.getElementById("print-grid")?.addEventListener("click", (event) => {
-    const card = event.target.closest("[data-print-ticket]");
-    if (!card) return;
-    printTicket(card.dataset.printTicket);
-  });
 }
 
 let emailTicketCode = "";
@@ -1908,6 +1889,7 @@ async function renderEmailPage(code) {
   const preview = document.querySelector("[data-email-preview]");
   const form = document.querySelector("[data-email-form]");
   const address = document.querySelector("[data-email-address]");
+  const send = document.querySelector("[data-email-send]");
   if (!ticket) {
     location.hash = "#/community";
     return;
@@ -1916,6 +1898,7 @@ async function renderEmailPage(code) {
   setEmailStatus("");
   if (address) address.value = "";
   if (form) form.dataset.code = code;
+  if (send) send.disabled = false;
   if (!preview) return;
   preview.innerHTML = `
     <div
@@ -1926,6 +1909,48 @@ async function renderEmailPage(code) {
   `;
   paintTicketQrs(preview);
   requestAnimationFrame(() => fitPlaceNames(preview));
+}
+
+async function deliverTicketByEmail(email, ticket, blob) {
+  const filename = `${(ticket.place || "ticket").toLowerCase().replace(/\s+/g, "-")}-4x6.jpg`;
+  await ensureApi(true);
+  if (apiAvailable) {
+    const data = new FormData();
+    data.append("email", email);
+    data.append("code", ticket.code);
+    data.append("place", ticket.place || "");
+    data.append("passenger", ticket.passenger || "");
+    data.append("image", blob, filename);
+    const response = await fetch(await apiUrl("/api/email-ticket"), { method: "POST", body: data });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error || "Could not send the email.");
+    }
+    return `Sent to ${email}.`;
+  }
+
+  // Published GitHub Pages has no mail API — share or download the 4x6 JPEG.
+  const file = new File([blob], filename, { type: "image/jpeg" });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: `Ticket: ${ticket.place || "Memory"}`,
+        text: `Send this 4x6 ticket to ${email}`,
+      });
+      return `Shared the 4x6 ticket. Send it to ${email}.`;
+    } catch (error) {
+      if (error?.name === "AbortError") return "Send canceled.";
+    }
+  }
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+  return `Downloaded the 4x6 JPEG. Attach it in an email to ${email}.`;
 }
 
 function bindEmail() {
@@ -1946,25 +1971,12 @@ function bindEmail() {
       return;
     }
     if (send) send.disabled = true;
-    setEmailStatus("Sending…");
+    setEmailStatus("Preparing your 4x6 ticket…");
     try {
-      await ensureApi();
-      if (!apiAvailable) {
-        throw new Error("Keep the local server running, then try again.");
-      }
       const blob = await ticketJpegBlob(ticket);
-      const data = new FormData();
-      data.append("email", email);
-      data.append("code", ticket.code);
-      data.append("place", ticket.place || "");
-      data.append("passenger", ticket.passenger || "");
-      data.append("image", blob, `${(ticket.place || "ticket").toLowerCase().replace(/\s+/g, "-")}-4x6.jpg`);
-      const response = await fetch(await apiUrl("/api/email-ticket"), { method: "POST", body: data });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(payload.error || "Could not send the email.");
-      }
-      setEmailStatus(`Sent to ${email}.`);
+      setEmailStatus("Sending…");
+      const message = await deliverTicketByEmail(email, ticket, blob);
+      setEmailStatus(message);
     } catch (error) {
       setEmailStatus(error?.message || "Could not send the email.", true);
     } finally {
@@ -2455,18 +2467,21 @@ async function saveDraftMedia(code, ticket, force = false) {
       apiOk = false;
     }
   }
+  let localOk = false;
   try {
     await storeMediaLocally(code, ticket, texts, voices, files);
+    localOk = true;
   } catch {
-    if (!apiOk && (texts.length || voices.length || files.length)) return false;
+    localOk = false;
   }
   try {
     await cacheShareRecord(ticket, draftItems);
   } catch {
     /* share payload is optional */
   }
-  if (apiAvailable && (texts.length || voices.length || files.length) && !apiOk) return false;
-  return true;
+  // Prefer the API when available, but IndexedDB is enough on GitHub Pages.
+  if (apiOk || localOk) return true;
+  return !(texts.length || voices.length || files.length);
 }
 
 function bindScanPreview() {
@@ -2683,7 +2698,6 @@ function viewTitle(viewName) {
   if (viewName === "ticket") return "Ticket — We All Have So Much in Common";
   if (viewName === "memory") return "Ticket Memory — We All Have So Much in Common";
   if (viewName === "design") return "Design — We All Have So Much in Common";
-  if (viewName === "print") return "Print Ticket — We All Have So Much in Common";
   if (viewName === "email") return "Email Ticket — We All Have So Much in Common";
   return "We All Have So Much in Common";
 }
@@ -2749,7 +2763,6 @@ async function prepareView(viewName, parsed) {
     renderDesignBoard();
   }
   if (viewName === "memory") await openMemoryPage(parsed.code, parsed.editable, parsed.fromCommunity);
-  if (viewName === "print") renderPrintGrid();
 }
 
 function slideViews(leaving, entering, viewName) {
@@ -2857,7 +2870,6 @@ bindDesign();
 window.addEventListener("resize", () => fitPlaceNames());
 document.fonts?.ready.then(() => fitPlaceNames());
 bindCommunity();
-bindPrint();
 bindEmail();
 bindMemoryPage();
 syncPair(placeStub, placeMain, (value) => value.toUpperCase());
@@ -2888,7 +2900,7 @@ async function saveEditorTicket() {
   };
   const mediaSaved = await saveDraftMedia(code, ticket, true);
   if (!mediaSaved) {
-    setScanStatus("Could not save the extras. Keep the local server running, then try again.");
+    setScanStatus("Could not save the extras in this browser. Try again.");
     return false;
   }
   await cacheShareRecord(ticket, draftItems);
@@ -2916,7 +2928,6 @@ absorbTicketQuery();
   await route();
   refreshEditorQr();
   if (document.body.dataset.view === "community") renderCommunity();
-  if (document.body.dataset.view === "print") renderPrintGrid();
   if (document.body.dataset.view === "email") {
     const parsed = parseRoute();
     if (parsed.code) renderEmailPage(parsed.code);
