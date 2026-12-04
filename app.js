@@ -220,9 +220,9 @@ function publicTicketOrigin() {
 }
 
 function ticketLink(code) {
-  // Short scannable QR — ticket fields load from the saved catalog after scan.
-  const root = publicTicketOrigin();
-  return `${root}/?m=${encodeURIComponent(code)}`;
+  // Always use the public GitHub Pages site so phones never hit Vercel login.
+  // Ticket fields load from media-data/tickets.json after scan.
+  return `${PUBLIC_SITE.replace(/\/$/, "")}/?m=${encodeURIComponent(code)}`;
 }
 
 let openedFromQr = false;
@@ -586,7 +586,7 @@ function paintQr(holder, url, color) {
       const codeMatch = String(url || "").match(/[?&]m=([^&]+)/);
       const code = codeMatch ? decodeURIComponent(codeMatch[1]) : "";
       if (code) {
-        usedUrl = `${publicTicketOrigin()}/?m=${encodeURIComponent(code)}`;
+        usedUrl = `${PUBLIC_SITE.replace(/\/$/, "")}/?m=${encodeURIComponent(code)}`;
         source = buildQrCanvas(usedUrl);
       }
     }
