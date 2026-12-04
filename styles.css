@@ -1956,13 +1956,13 @@ a.ticket-qr {
 .view-memory .memory-preview-back {
   display: block;
   width: max-content;
-  margin: 0 0 0 auto;
+  margin: 0;
 }
 
 .view-memory .memory-edit-ticket {
   display: inline-block;
   width: max-content;
-  margin: 0;
+  margin: 0 0 0 auto;
 }
 
 .view-memory .memory-edit-ticket[hidden] {
