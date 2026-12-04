@@ -738,5 +738,74 @@
     ],
     "designMode": "symbol",
     "updatedAt": 1796426754570
+  },
+  {
+    "id": 12,
+    "place": "JERSEY SHORE",
+    "date": "12/04/26",
+    "passenger": "PAULY D + VINNY",
+    "memory": "",
+    "ombreStart": "#e9ca30",
+    "ombreEnd": "#e4451a",
+    "typeColor": "#000000",
+    "code": "hnzeuyfw",
+    "design": [
+      {
+        "id": "s-mx9mjgpj9qzz",
+        "type": "circle",
+        "x": 130.4551239013672,
+        "y": 150.26245880126953,
+        "w": 98.27140843580611,
+        "h": 98.27140843580611,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9mjlmeo81p",
+        "type": "circle",
+        "x": 248.8894805908203,
+        "y": 165.58074188232422,
+        "w": 96,
+        "h": 96,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9mjxi8if7x",
+        "type": "triangle",
+        "x": 132.99435424804688,
+        "y": 238.55819702148438,
+        "w": 112,
+        "h": 100,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9mk0chlmuc",
+        "type": "triangle",
+        "x": 253.69691467285156,
+        "y": 242.31634521484375,
+        "w": 112,
+        "h": 100,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9mk4juv24d",
+        "type": "rectangle",
+        "x": 249.67300415039062,
+        "y": 303.53477478027344,
+        "w": 92.84716796875,
+        "h": 26.425872802734375,
+        "rotation": 91.39519601182862
+      },
+      {
+        "id": "s-mx9mkfv9yc31",
+        "type": "rectangle",
+        "x": 133.91839599609375,
+        "y": 306.81058502197266,
+        "w": 88.69011058855229,
+        "h": 25.141226572727128,
+        "rotation": 90.3286679950027
+      }
+    ],
+    "designMode": "symbol",
+    "updatedAt": 1796427569408
   }
 ]
