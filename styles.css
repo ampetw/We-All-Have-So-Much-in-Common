@@ -649,7 +649,7 @@ p.scan-voice-label {
 
 .ticket-head {
   display: grid;
-  grid-template-columns: 18cqi minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-areas:
     "qr place"
     "meta meta";
@@ -1037,6 +1037,8 @@ p.scan-voice-label {
   margin: 0;
   min-width: 0;
   max-width: 100%;
+  align-self: center;
+  overflow: hidden;
 }
 
 .ticket-place,
@@ -1170,6 +1172,7 @@ p.scan-voice-label {
   color: inherit;
   text-decoration: none;
   flex: none;
+  justify-self: start;
 }
 
 a.ticket-qr {
