@@ -553,5 +553,47 @@
     ],
     "designMode": "pattern",
     "updatedAt": 1796425397981
+  },
+  {
+    "id": 8,
+    "place": "LIBRARY CARD",
+    "date": "12/42/6",
+    "passenger": "JAYDEN",
+    "memory": "",
+    "ombreStart": "#e9ca30",
+    "ombreEnd": "#e4451a",
+    "typeColor": "#000000",
+    "code": "nngavx87",
+    "design": [
+      {
+        "id": "s-mx9lcidd5kqv",
+        "type": "rectangle",
+        "x": 187.69915008544922,
+        "y": 223.39715957641602,
+        "w": 150,
+        "h": 64,
+        "rotation": 90.26161177622951
+      },
+      {
+        "id": "s-mx9ld69znmwm",
+        "type": "circle",
+        "x": 186.90370178222656,
+        "y": 92.21758270263672,
+        "w": 96,
+        "h": 96,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9ldfhxiv0i",
+        "type": "rectangle",
+        "x": 234.00415802001953,
+        "y": 189.40493774414062,
+        "w": 126.01094267384411,
+        "h": 50.41024038000872,
+        "rotation": -54.42759118304469
+      }
+    ],
+    "designMode": "pattern",
+    "updatedAt": 1796425593346
   }
 ]
