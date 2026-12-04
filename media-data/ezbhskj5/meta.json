@@ -16,7 +16,7 @@
   "voices": [
     {
       "id": "v-sayville-2",
-      "filename": "voice-v-sayville-2.webm",
+      "filename": "voice.webm",
       "type": "audio/webm",
       "title": ""
     }
@@ -24,14 +24,14 @@
   "files": [
     {
       "id": "f-sayville-family",
-      "filename": "file-f-sayville-family-file-f-sayville-family-file-f-sayville-family.jpg",
-      "name": "file-f-sayville-family-file-f-sayville-family.jpg",
+      "filename": "family.jpg",
+      "name": "family.jpg",
       "type": "image/jpeg"
     },
     {
       "id": "f-sayville-extra",
-      "filename": "file-f-sayville-extra-file-f-sayville-extra-file-f-sayville-extra.png",
-      "name": "file-f-sayville-extra-file-f-sayville-extra.png",
+      "filename": "extra.png",
+      "name": "extra.png",
       "type": "image/png"
     }
   ]
