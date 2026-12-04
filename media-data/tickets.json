@@ -692,7 +692,7 @@
     "id": 11,
     "place": "NASHVILLE",
     "date": "12/04/2026",
-    "passenger": "KATE GURNEY",
+    "passenger": "KAT",
     "memory": "",
     "ombreStart": "#e9ca30",
     "ombreEnd": "#e4451a",
@@ -737,6 +737,6 @@
       }
     ],
     "designMode": "symbol",
-    "updatedAt": 1796426736707
+    "updatedAt": 1796426750243
   }
 ]
