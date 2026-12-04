@@ -59,7 +59,7 @@ let apiAvailable = false;
 let apiReady = null;
 
 const SHARE_STORE_KEY = "wahsmic-shares-v1";
-const SHARE_PARAM_MAX = 1600;
+const QR_SHARE_MAX = 220;
 
 function readShareStore() {
   try {
@@ -131,84 +131,57 @@ async function decodeSharePayload(encoded) {
   }
 }
 
-async function blobToDataUrl(blob) {
-  if (!blob) return "";
-  return await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function buildShareRecord(ticket, items = []) {
+function buildQrShareRecord(ticket, items = []) {
   const texts = items
     .filter((item) => item.kind === "text" && String(item.body || "").trim())
-    .map((item) => ({ id: item.id, body: String(item.body || "").trim().slice(0, 500) }));
-  const files = [];
-  for (const item of items.filter((entry) => entry.kind === "file")) {
-    try {
-      const blob = item.blob || (item.src?.startsWith("data:") ? null : await fileBlob(item));
-      let dataUrl = "";
-      if (item.src?.startsWith("data:")) dataUrl = item.src;
-      else if (blob) dataUrl = await blobToDataUrl(blob);
-      if (!dataUrl || dataUrl.length > 120000) continue;
-      files.push({
-        id: item.id,
-        name: item.name || "image",
-        type: item.type || blob?.type || "image/jpeg",
-        dataUrl,
-      });
-    } catch {
-      /* skip files that cannot be inlined */
-    }
-  }
+    .slice(0, 1)
+    .map((item) => ({
+      id: item.id,
+      body: String(item.body || "").trim().slice(0, 80),
+    }));
   return {
     code: ticket.code,
-    place: ticket.place || "",
-    passenger: ticket.passenger || "",
-    date: ticket.date || "",
-    memory: ticket.memory || "",
-    ombreStart: ticket.ombreStart || DEFAULT_OMBRE.start,
-    ombreEnd: ticket.ombreEnd || DEFAULT_OMBRE.end,
+    place: String(ticket.place || "").slice(0, 24),
+    passenger: String(ticket.passenger || "").slice(0, 24),
+    date: String(ticket.date || "").slice(0, 12),
     typeColor: ticket.typeColor || DEFAULT_TYPE_COLOR,
-    design: cleanDesign(ticket.design),
-    designMode: ticket.designMode === "symbol" ? "symbol" : "pattern",
     texts,
-    files,
+    files: [],
     voices: [],
   };
 }
 
 async function cacheShareRecord(ticket, items = []) {
   if (!ticket?.code) return "";
-  let record = await buildShareRecord(ticket, items);
+  let record = buildQrShareRecord(ticket, items);
   let encoded = await encodeSharePayload(record);
-  while (encoded.length > SHARE_PARAM_MAX && record.files.length) {
-    record = { ...record, files: record.files.slice(0, -1) };
-    encoded = await encodeSharePayload(record);
-  }
-  while (encoded.length > SHARE_PARAM_MAX && record.texts.length) {
+  while (encoded.length > QR_SHARE_MAX && record.texts.length) {
     const texts = record.texts.slice();
     const last = texts[texts.length - 1];
-    if (last.body.length > 80) last.body = `${last.body.slice(0, Math.floor(last.body.length / 2))}…`;
+    if (last.body.length > 24) last.body = `${last.body.slice(0, Math.floor(last.body.length / 2))}…`;
     else texts.pop();
     record = { ...record, texts };
     encoded = await encodeSharePayload(record);
   }
-  if (encoded.length > SHARE_PARAM_MAX) {
+  if (encoded.length > QR_SHARE_MAX) {
     record = {
-      ...record,
+      code: ticket.code,
+      place: String(ticket.place || "").slice(0, 24),
+      passenger: String(ticket.passenger || "").slice(0, 24),
+      date: String(ticket.date || "").slice(0, 12),
       texts: [],
       files: [],
+      voices: [],
     };
     encoded = await encodeSharePayload(record);
   }
+  if (encoded.length > QR_SHARE_MAX) encoded = "";
   const store = readShareStore();
   store[ticket.code] = { encoded, record };
   writeShareStore(store);
   try {
-    sessionStorage.setItem(`wahsmic-share-${ticket.code}`, encoded);
+    if (encoded) sessionStorage.setItem(`wahsmic-share-${ticket.code}`, encoded);
+    else sessionStorage.removeItem(`wahsmic-share-${ticket.code}`);
   } catch {
     /* ignore */
   }
@@ -218,11 +191,12 @@ async function cacheShareRecord(ticket, items = []) {
 function rememberedShareEncoded(code) {
   try {
     const fromSession = sessionStorage.getItem(`wahsmic-share-${code}`);
-    if (fromSession) return fromSession;
+    if (fromSession && fromSession.length <= QR_SHARE_MAX) return fromSession;
   } catch {
     /* ignore */
   }
-  return readShareStore()[code]?.encoded || "";
+  const encoded = readShareStore()[code]?.encoded || "";
+  return encoded.length && encoded.length <= QR_SHARE_MAX ? encoded : "";
 }
 
 function ticketLink(code) {
@@ -230,7 +204,7 @@ function ticketLink(code) {
   let url = `${root}/?m=${encodeURIComponent(code)}`;
   if (!apiAvailable) {
     const share = rememberedShareEncoded(code);
-    if (share) url += `&s=${share}`;
+    if (share && share.length <= QR_SHARE_MAX) url += `&s=${share}`;
   }
   return url;
 }
