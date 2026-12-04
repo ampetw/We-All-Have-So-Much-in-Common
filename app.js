@@ -482,7 +482,7 @@ async function syncTicketsCatalog() {
   return local;
 }
 
-function persistTicketUpdate(code, fields) {
+async function persistTicketUpdate(code, fields) {
   if (!code) return false;
   const tickets = loadTickets();
   const index = tickets.findIndex((ticket) => ticket.code === code || ticket.id === editingId);
@@ -493,7 +493,7 @@ function persistTicketUpdate(code, fields) {
     code: tickets[index].code || code,
     updatedAt: Date.now(),
   });
-  saveTickets(tickets);
+  await saveTickets(tickets);
   return true;
 }
 
@@ -2028,12 +2028,12 @@ function addDesignShape(type, x, y) {
   renderDesignBoard();
 }
 
-function finishDesign() {
+async function finishDesign() {
   draftDesign = cleanDesign(designShapes);
   renderEditorPattern();
   stashEditorDraft();
   if (editingId || loadTickets().some((ticket) => ticket.code === editorCode)) {
-    persistTicketUpdate(editorCode, {
+    await persistTicketUpdate(editorCode, {
       design: draftDesign,
       designMode: draftDesignMode,
     });
@@ -2818,7 +2818,7 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
   data.append("meta", JSON.stringify(payload));
   for (const item of voices) {
     const blob = await fileBlob(item);
-    if (!blob) continue;
+    if (!blob) throw new Error("A voice memo could not be prepared for upload.");
     data.append(
       `voice-${item.id}`,
       blob,
@@ -2827,7 +2827,7 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
   }
   for (const item of files) {
     const blob = await fileBlob(item);
-    if (!blob) continue;
+    if (!blob) throw new Error("An image could not be prepared for upload.");
     data.append(`file-${item.id}`, blob, item.name || "image");
   }
   const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`), { method: "POST", body: data });
@@ -2838,35 +2838,67 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
   return true;
 }
 
+function collectDraftTextBodies() {
+  const textFields = [...document.querySelectorAll("[data-scan-body] textarea.scan-text")];
+  const textItems = draftItems.filter((item) => item.kind === "text");
+  textFields.forEach((field, index) => {
+    if (textItems[index]) textItems[index].body = field.value;
+  });
+}
+
+let draftMediaQueue = Promise.resolve();
+
 async function saveDraftMedia(code, ticket, force = false) {
-  const texts = draftItems.filter((item) => item.kind === "text");
-  const voices = draftItems.filter((item) => item.kind === "voice");
-  const files = draftItems.filter((item) => item.kind === "file");
-  if (!texts.length && !voices.length && !files.length && !force) return true;
-  await ensureApi();
-  let apiOk = false;
-  if (apiAvailable && storageAvailable) {
-    try {
-      apiOk = await postMediaToApi(code, ticket, texts, voices, files);
-    } catch {
-      apiOk = false;
+  const run = async () => {
+    collectDraftTextBodies();
+    const texts = draftItems.filter((item) => item.kind === "text");
+    const voices = draftItems.filter((item) => item.kind === "voice");
+    const files = draftItems.filter((item) => item.kind === "file");
+    const trimmedTexts = texts.filter((item) => String(item.body || "").trim());
+    const hasMedia = trimmedTexts.length || voices.length || files.length;
+    if (!hasMedia && !force) return { ok: true, published: true, localOk: true };
+
+    await ensureApi();
+    let apiOk = false;
+    let apiError = "";
+    if (apiAvailable && storageAvailable) {
+      try {
+        // Always publish a media record for this ticket code so QR scans on
+        // GitHub Pages can load place/date/name + any extras.
+        apiOk = await postMediaToApi(code, ticket, trimmedTexts, voices, files);
+      } catch (error) {
+        apiOk = false;
+        apiError = error?.message || "media upload failed";
+      }
     }
-  }
-  let localOk = false;
-  try {
-    await storeMediaLocally(code, ticket, texts, voices, files);
-    localOk = true;
-  } catch {
-    localOk = false;
-  }
-  try {
-    await cacheShareRecord(ticket, draftItems);
-  } catch {
-    /* share payload is optional */
-  }
-  // Prefer the API when available, but IndexedDB is enough on GitHub Pages.
-  if (apiOk || localOk) return true;
-  return !(texts.length || voices.length || files.length);
+
+    let localOk = false;
+    try {
+      await storeMediaLocally(code, ticket, trimmedTexts, voices, files);
+      localOk = true;
+    } catch {
+      localOk = false;
+    }
+    try {
+      await cacheShareRecord(ticket, draftItems);
+    } catch {
+      /* share payload is optional */
+    }
+
+    if (apiAvailable && storageAvailable) {
+      return { ok: apiOk, published: apiOk, localOk, error: apiError };
+    }
+    return {
+      ok: localOk || !hasMedia,
+      published: false,
+      localOk,
+      error: hasMedia && !localOk ? "Could not save media in this browser." : "",
+    };
+  };
+
+  const queued = draftMediaQueue.then(run, run);
+  draftMediaQueue = queued.catch(() => {});
+  return queued;
 }
 
 function bindScanPreview() {
@@ -2934,7 +2966,11 @@ function bindScanPreview() {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     window.clearTimeout(draftSaveTimer);
-    await saveDraftMedia(editorCode, snapshotEditor());
+    const result = await saveDraftMedia(editorCode, snapshotEditor(), true);
+    if (apiAvailable && storageAvailable && !result?.published) {
+      setScanStatus(result?.error || "Could not publish media for this QR. Save the ticket, then try again.");
+      return;
+    }
     location.assign(editorQr.href);
   });
   renderScanPreview();
@@ -3270,7 +3306,10 @@ async function saveEditorTicket() {
   }
 
   stopDraftVoice();
+  window.clearTimeout(draftSaveTimer);
+  collectDraftTextBodies();
   setScanStatus("Saving ticket…");
+  await ensureApi(true);
   const code = editorCode;
   const tickets = loadTickets();
   const existingIndex = tickets.findIndex((item) => item.code === code || item.id === editingId);
@@ -3288,14 +3327,23 @@ async function saveEditorTicket() {
     code,
     updatedAt: Date.now(),
   };
-  const mediaSaved = await saveDraftMedia(code, ticket, true);
-  if (!mediaSaved) {
-    setScanStatus("Could not save the extras in this browser. Try again.");
+
+  setScanStatus("Saving media…");
+  const mediaResult = await saveDraftMedia(code, ticket, true);
+  if (!mediaResult?.ok) {
+    setScanStatus(mediaResult?.error || "Could not save ticket media. Try again.");
     return false;
   }
+  if (apiAvailable && storageAvailable && !mediaResult.published) {
+    setScanStatus(mediaResult.error || "Could not publish media for QR scans. Check GITHUB_TOKEN, then save again.");
+    return false;
+  }
+
   await cacheShareRecord(ticket, draftItems);
   if (existingIndex >= 0) tickets[existingIndex] = ticket;
   else tickets.push(ticket);
+
+  setScanStatus("Publishing ticket…");
   const published = await saveTickets(tickets);
   const saved = loadTickets().find((item) => item.code === code);
   if (!saved) {
@@ -3311,6 +3359,29 @@ async function saveEditorTicket() {
     );
     return false;
   }
+
+  // Confirm the live catalog and media actually contain this ticket before finishing.
+  try {
+    const remote = await fetchRemoteTickets();
+    if (Array.isArray(remote) && !remote.some((item) => item.code === code)) {
+      setScanStatus("Ticket publish did not stick. Wait a moment and save again.");
+      return false;
+    }
+  } catch {
+    /* catalog readback is best-effort */
+  }
+  try {
+    const media = await fetchSavedMedia(code);
+    if (!media || media.code !== code) {
+      setScanStatus("Ticket media did not publish for QR scans. Save again.");
+      return false;
+    }
+  } catch {
+    setScanStatus("Could not verify ticket media for QR scans. Save again.");
+    return false;
+  }
+
+  await ensureShareForCode(code);
   const ranked = communityTickets();
   const savedIndex = ranked.findIndex((item) => item.code === code);
   communityPage = Math.floor(Math.max(0, savedIndex) / COMMUNITY_PAGE_SIZE);
@@ -3321,7 +3392,13 @@ async function saveEditorTicket() {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (await saveEditorTicket()) location.hash = "#/community";
+  const submit = form.querySelector(".submit-link, [type='submit']");
+  if (submit) submit.disabled = true;
+  try {
+    if (await saveEditorTicket()) location.hash = "#/community";
+  } finally {
+    if (submit) submit.disabled = false;
+  }
 });
 
 window.addEventListener("hashchange", () => {
