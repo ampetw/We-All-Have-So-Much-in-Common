@@ -300,7 +300,7 @@ body.is-routing {
   margin: 0 0 18px;
   font-family: "Helvetica Neue", HelveticaNeue, Helvetica, Arial, sans-serif;
   font-weight: 700;
-  font-size: calc(32px + 4pt);
+  font-size: calc(32px + 6pt);
   line-height: 1.15;
 }
 
@@ -746,6 +746,13 @@ p.scan-voice-label {
   height: 18cqi;
   min-width: 42px;
   min-height: 42px;
+  transform: scale(1);
+  transition: transform 180ms ease;
+}
+
+.design-add:hover .design-plus,
+.design-add:focus-visible .design-plus {
+  transform: scale(1.28);
 }
 
 .design-plus::before,
