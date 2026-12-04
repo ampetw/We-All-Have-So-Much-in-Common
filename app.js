@@ -15,6 +15,7 @@ const views = {
   memory: document.getElementById("memory"),
   design: document.getElementById("design"),
   print: document.getElementById("print"),
+  email: document.getElementById("email"),
 };
 
 const form = document.getElementById("ticket-form");
@@ -235,6 +236,93 @@ function snapshotEditor() {
     design: cleanDesign(draftDesign),
     designMode: draftDesignMode,
   };
+}
+
+const EDITOR_DRAFT_KEY = "wahsmic-editor-draft-v1";
+
+function clearEditorDraftStore() {
+  try {
+    sessionStorage.removeItem(EDITOR_DRAFT_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
+function editorHasDraft() {
+  return Boolean(
+    placeStub.value.trim() ||
+      passengerStub.value.trim() ||
+      getDateValue() ||
+      draftDesign.length ||
+      draftItems.length
+  );
+}
+
+function stashEditorDraft() {
+  try {
+    sessionStorage.setItem(
+      EDITOR_DRAFT_KEY,
+      JSON.stringify({
+        editingId,
+        editor: snapshotEditor(),
+        texts: draftItems
+          .filter((item) => item.kind === "text")
+          .map((item) => ({ id: item.id, body: item.body || "" })),
+      })
+    );
+  } catch {
+    /* private mode */
+  }
+  window.clearTimeout(draftSaveTimer);
+  if (draftItems.length) saveDraftMedia(editorCode, snapshotEditor(), true);
+}
+
+async function restoreEditorDraft() {
+  let data = null;
+  try {
+    data = JSON.parse(sessionStorage.getItem(EDITOR_DRAFT_KEY) || "null");
+  } catch {
+    return false;
+  }
+  if (!data?.editor?.code) return false;
+  const token = ++editorLoadToken;
+  suppressDraftSave = true;
+  stopDraftVoice();
+  editingId = data.editingId || null;
+  editorCode = data.editor.code;
+  placeStub.value = data.editor.place || "";
+  placeMain.value = placeStub.value;
+  passengerStub.value = data.editor.passenger || "";
+  passengerMain.value = passengerStub.value;
+  writeDateValues(splitDateDigits(data.editor.date || ""));
+  draftDesign = cleanDesign(data.editor.design);
+  draftDesignMode = data.editor.designMode === "symbol" ? "symbol" : "pattern";
+  designShapes = draftDesign.map((shape) => cloneDesignShape(shape));
+  selectedShapeId = designShapes[0]?.id || null;
+  setDesignMode(draftDesignMode);
+  setEditorChrome(Boolean(editingId));
+  refreshEditorQr();
+  syncTicket();
+  renderEditorPattern();
+  draftItems = [];
+  renderScanPreview();
+  suppressDraftSave = false;
+  const saved = await fetchSavedMedia(editorCode);
+  if (token !== editorLoadToken) return false;
+  const savedItems = itemsFromSaved(saved);
+  await Promise.all(savedItems.map((item) => (item.kind === "text" ? null : fileBlob(item))));
+  if (token !== editorLoadToken) return false;
+  const textMeta = Array.isArray(data.texts) ? data.texts : [];
+  const nonText = savedItems.filter((item) => item.kind !== "text");
+  const texts =
+    textMeta.length > 0
+      ? textMeta.map((item) => ({ kind: "text", id: item.id || itemId("t"), body: item.body || "" }))
+      : savedItems.filter((item) => item.kind === "text");
+  draftItems = [...texts, ...nonText];
+  suppressDraftSave = true;
+  renderScanPreview();
+  suppressDraftSave = false;
+  return true;
 }
 
 function bindAddMedia() {
@@ -884,8 +972,14 @@ function syncPair(a, b, transform) {
     }
     to.value = value;
   };
-  a.addEventListener("input", () => apply(a, b));
-  b.addEventListener("input", () => apply(b, a));
+  a.addEventListener("input", () => {
+    apply(a, b);
+    scheduleDraftSave();
+  });
+  b.addEventListener("input", () => {
+    apply(b, a);
+    scheduleDraftSave();
+  });
 }
 
 function dateFields(root) {
@@ -1193,9 +1287,9 @@ function addDesignShape(type, x, y) {
 
 function finishDesign() {
   draftDesign = cleanDesign(designShapes);
-  saveEditorTicket().then((saved) => {
-    location.hash = saved ? "#/community" : "#/new";
-  });
+  renderEditorPattern();
+  stashEditorDraft();
+  location.hash = "#/new";
 }
 
 function bindDesign() {
@@ -1407,6 +1501,130 @@ function bindPrint() {
   });
 }
 
+let emailTicketCode = "";
+
+function setEmailStatus(message, isError = false) {
+  const status = document.querySelector("[data-email-status]");
+  if (!status) return;
+  status.hidden = !message;
+  status.textContent = message || "";
+  status.classList.toggle("is-error", Boolean(isError && message));
+}
+
+async function ticketJpegBlob(ticket) {
+  const host = document.createElement("div");
+  host.className = "email-capture";
+  host.setAttribute("aria-hidden", "true");
+  host.innerHTML = `
+    <div
+      class="ticket"
+      data-code="${escapeHtml(ticket.code)}"
+      style="--ombre-start: ${escapeHtml(ticket.ombreStart)}; --ombre-end: ${escapeHtml(ticket.ombreEnd)}; --type-color: ${escapeHtml(ticket.typeColor)}"
+    >${ticketMarkup(ticket)}</div>
+  `;
+  document.body.appendChild(host);
+  paintTicketQrs(host);
+  fitPlaceNames(host);
+  await document.fonts?.ready;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const node = host.querySelector(".ticket");
+  if (!node || typeof html2canvas !== "function") {
+    host.remove();
+    throw new Error("Could not render the ticket image.");
+  }
+  const canvas = await html2canvas(node, {
+    backgroundColor: "#ffffff",
+    scale: 2,
+    useCORS: true,
+    logging: false,
+  });
+  host.remove();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+  if (!blob) throw new Error("Could not make a JPEG of the ticket.");
+  return blob;
+}
+
+async function renderEmailPage(code) {
+  const ticket = loadTickets().find((item) => item.code === code);
+  const preview = document.querySelector("[data-email-preview]");
+  const form = document.querySelector("[data-email-form]");
+  const address = document.querySelector("[data-email-address]");
+  if (!ticket) {
+    location.hash = "#/community";
+    return;
+  }
+  emailTicketCode = code;
+  setEmailStatus("");
+  if (address) address.value = "";
+  if (form) form.dataset.code = code;
+  if (!preview) return;
+  preview.innerHTML = `
+    <div
+      class="ticket"
+      data-code="${escapeHtml(ticket.code)}"
+      style="--ombre-start: ${escapeHtml(ticket.ombreStart)}; --ombre-end: ${escapeHtml(ticket.ombreEnd)}; --type-color: ${escapeHtml(ticket.typeColor)}"
+    >${ticketMarkup(ticket)}</div>
+  `;
+  paintTicketQrs(preview);
+  requestAnimationFrame(() => fitPlaceNames(preview));
+}
+
+function bindEmail() {
+  const form = document.querySelector("[data-email-form]");
+  form?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const code = form.dataset.code || emailTicketCode;
+    const ticket = loadTickets().find((item) => item.code === code);
+    const address = document.querySelector("[data-email-address]");
+    const send = document.querySelector("[data-email-send]");
+    const email = String(address?.value || "").trim();
+    if (!ticket) {
+      setEmailStatus("Ticket not found.", true);
+      return;
+    }
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setEmailStatus("Enter a valid email address.", true);
+      return;
+    }
+    if (send) send.disabled = true;
+    setEmailStatus("Preparing your 4x6 ticket…");
+    try {
+      const blob = await ticketJpegBlob(ticket);
+      await ensureApi();
+      if (!apiAvailable) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${ticket.place || "ticket"}-4x6.jpg`;
+        link.click();
+        URL.revokeObjectURL(url);
+        location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(
+          `Ticket: ${ticket.place || "Memory"}`
+        )}&body=${encodeURIComponent("Your 4x6 ticket JPEG was downloaded. Attach that file to this email and send it.")}`;
+        setEmailStatus("Downloaded the JPEG. Attach it in your email app to send.");
+        return;
+      }
+      setEmailStatus("Sending…");
+      const data = new FormData();
+      data.append("email", email);
+      data.append("code", ticket.code);
+      data.append("place", ticket.place || "");
+      data.append("passenger", ticket.passenger || "");
+      data.append("image", blob, `${(ticket.place || "ticket").toLowerCase().replace(/\s+/g, "-")}-4x6.jpg`);
+      const response = await fetch(await apiUrl("/api/email-ticket"), { method: "POST", body: data });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error || "Could not send the email.");
+      }
+      setEmailStatus(`Sent to ${email}.`);
+    } catch (error) {
+      setEmailStatus(error?.message || "Could not send the email.", true);
+    } finally {
+      if (send) send.disabled = false;
+    }
+  });
+}
+
 function ticketMarkup(ticket) {
   const place = ticket.place?.trim() || "PLACE";
   const date = ticket.date?.trim() || "MM/DD/YEAR";
@@ -1502,6 +1720,7 @@ function ticketCardMarkup(ticket) {
       >${ticketMarkup(ticket)}</div>
       <div class="community-menu">
         <a class="community-menu-link" href="#/m/${encodeURIComponent(ticket.code)}">view ticket</a>
+        <a class="community-menu-link" href="#/email/${encodeURIComponent(ticket.code)}">email ticket</a>
         <div class="community-print-wrap">
           <button type="button" class="community-menu-link" data-community-print="${escapeHtml(ticket.code)}">print ticket</button>
           <span class="community-print-note" aria-hidden="true">Make sure the printer is set to 4x6 inches before printing</span>
@@ -1742,6 +1961,20 @@ function scheduleDraftSave() {
   if (suppressDraftSave) return;
   window.clearTimeout(draftSaveTimer);
   draftSaveTimer = window.setTimeout(() => {
+    try {
+      sessionStorage.setItem(
+        EDITOR_DRAFT_KEY,
+        JSON.stringify({
+          editingId,
+          editor: snapshotEditor(),
+          texts: draftItems
+            .filter((item) => item.kind === "text")
+            .map((item) => ({ id: item.id, body: item.body || "" })),
+        })
+      );
+    } catch {
+      /* private mode */
+    }
     const hasContent = draftItems.some((item) => item.kind !== "text" || String(item.body || "").trim());
     if (!hasContent) return;
     saveDraftMedia(editorCode, snapshotEditor());
@@ -1764,7 +1997,7 @@ async function fileBlob(item) {
 }
 
 async function saveDraftMedia(code, ticket, force = false) {
-  const texts = draftItems.filter((item) => item.kind === "text" && item.body.trim());
+  const texts = draftItems.filter((item) => item.kind === "text");
   const voices = draftItems.filter((item) => item.kind === "voice");
   const files = draftItems.filter((item) => item.kind === "file");
   if (!texts.length && !voices.length && !files.length && !force) return true;
@@ -1777,7 +2010,7 @@ async function saveDraftMedia(code, ticket, force = false) {
     ombreStart: DEFAULT_OMBRE.start,
     ombreEnd: DEFAULT_OMBRE.end,
     typeColor: DEFAULT_TYPE_COLOR,
-    texts: texts.map((item) => ({ id: item.id, body: item.body.trim() })),
+    texts: texts.map((item) => ({ id: item.id, body: String(item.body || "") })),
     voices: voiceMeta(draftItems),
   };
   const data = new FormData();
@@ -1927,6 +2160,7 @@ async function loadEditorTicket(code) {
   suppressDraftSave = true;
   renderScanPreview();
   suppressDraftSave = false;
+  stashEditorDraft();
 }
 
 function setEditorChrome(editing) {
@@ -1943,6 +2177,7 @@ function resetEditor() {
   window.clearTimeout(draftSaveTimer);
   editorLoadToken += 1;
   editingId = null;
+  clearEditorDraftStore();
   setEditorChrome(false);
   form.reset();
   placeMain.value = "";
@@ -1990,6 +2225,10 @@ function parseRoute() {
   if (editMatch) {
     return { view: "new", code: decodeURIComponent(editMatch[1]), editing: true };
   }
+  const emailMatch = hash.match(/^\/email\/([^/?#]+)\/?$/);
+  if (emailMatch) {
+    return { view: "email", code: decodeURIComponent(emailMatch[1]) };
+  }
   if (hash.match(/^\/choose\/([^/?#]+)\/?$/)) return { view: "community" };
   if (hash === "/" || hash === "") return { view: "home" };
   const name = hash.replace(/^\//, "");
@@ -2013,6 +2252,7 @@ function viewTitle(viewName) {
   if (viewName === "memory") return "Ticket Memory — We All Have So Much in Common";
   if (viewName === "design") return "Design — We All Have So Much in Common";
   if (viewName === "print") return "Print Ticket — We All Have So Much in Common";
+  if (viewName === "email") return "Email Ticket — We All Have So Much in Common";
   return "We All Have So Much in Common";
 }
 
@@ -2060,11 +2300,14 @@ function prepareView(viewName, parsed) {
   document.title = viewTitle(viewName);
   if (viewName === "community") renderCommunity();
   if (viewName === "ticket") renderTicketView(parsed.code);
+  if (viewName === "email") renderEmailPage(parsed.code);
   if (viewName === "new") {
     if (parsed.code) loadEditorTicket(parsed.code);
+    else if (!editorHasDraft()) restoreEditorDraft();
     requestAnimationFrame(() => {
       refreshEditorQr();
       renderEditorPattern();
+      renderScanPreview();
     });
   }
   if (viewName === "design") {
@@ -2125,6 +2368,13 @@ function route() {
   settleMotion();
   const parsed = parseRoute();
   if (
+    (activeViewName === "new" || activeViewName === "design") &&
+    parsed.view !== "new" &&
+    parsed.view !== "design"
+  ) {
+    stashEditorDraft();
+  }
+  if (
     parsed.view === "new" &&
     !parsed.code &&
     editingId &&
@@ -2176,6 +2426,7 @@ window.addEventListener("resize", () => fitPlaceNames());
 document.fonts?.ready.then(() => fitPlaceNames());
 bindCommunity();
 bindPrint();
+bindEmail();
 bindMemoryPage();
 syncPair(placeStub, placeMain, (value) => value.toUpperCase());
 syncPair(passengerStub, passengerMain, (value) => value.toUpperCase());

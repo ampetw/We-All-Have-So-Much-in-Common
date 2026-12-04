@@ -7,10 +7,14 @@ import json
 import mimetypes
 import os
 import re
+import smtplib
 import socket
+import subprocess
 import sys
 from email import policy
+from email.message import EmailMessage
 from email.parser import BytesParser
+from email.utils import parseaddr
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -19,6 +23,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "media-data"
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 CODE_RE = re.compile(r"^[a-z0-9]{3,32}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def lan_ip() -> str:
@@ -91,6 +96,78 @@ def parse_multipart(headers, body: bytes):
         else:
             fields[name] = payload
     return fields, files
+
+
+def valid_email(value: str) -> str | None:
+    address = parseaddr(value or "")[1].strip()
+    return address if address and EMAIL_RE.match(address) else None
+
+
+def send_ticket_email(to_addr: str, place: str, passenger: str, image: bytes, filename: str) -> str:
+    subject = f"Ticket: {place or 'Memory'}"
+    body = (
+        f"Here is your 4x6 ticket"
+        f"{f' for {place}' if place else ''}"
+        f"{f' ({passenger})' if passenger else ''}."
+    )
+    host = (os.environ.get("SMTP_HOST") or "").strip()
+    if host:
+        port = int(os.environ.get("SMTP_PORT") or "587")
+        user = (os.environ.get("SMTP_USER") or "").strip()
+        password = os.environ.get("SMTP_PASS") or ""
+        from_addr = (os.environ.get("SMTP_FROM") or user or to_addr).strip()
+        message = EmailMessage()
+        message["Subject"] = subject
+        message["From"] = from_addr
+        message["To"] = to_addr
+        message.set_content(body)
+        message.add_attachment(image, maintype="image", subtype="jpeg", filename=filename)
+        with smtplib.SMTP(host, port, timeout=30) as smtp:
+            smtp.ehlo()
+            if port != 25:
+                try:
+                    smtp.starttls()
+                    smtp.ehlo()
+                except smtplib.SMTPException:
+                    pass
+            if user:
+                smtp.login(user, password)
+            smtp.send_message(message)
+        return "smtp"
+
+    if sys.platform == "darwin":
+        outbox = DATA / "outbox"
+        outbox.mkdir(parents=True, exist_ok=True)
+        path = outbox / filename
+        path.write_bytes(image)
+
+        def applescript_string(value: str) -> str:
+            return value.replace("\\", "\\\\").replace('"', '\\"')
+
+        script = f'''
+tell application "Mail"
+  set newMessage to make new outgoing message with properties {{subject:"{applescript_string(subject)}", content:"{applescript_string(body)}\\n\\n", visible:false}}
+  tell newMessage
+    make new to recipient at end of to recipients with properties {{address:"{applescript_string(to_addr)}"}}
+    make new attachment with properties {{file name:POSIX file "{path}"}} at after the last paragraph
+  end tell
+  send newMessage
+end tell
+'''
+        result = subprocess.run(
+            ["osascript", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if result.returncode != 0:
+            raise RuntimeError((result.stderr or result.stdout or "Mail could not send.").strip())
+        return "mail"
+
+    raise RuntimeError(
+        "Email is not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM."
+    )
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -216,6 +293,44 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = unquote(self.path.split("?", 1)[0])
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > 80 * 1024 * 1024:
+            self.send_json({"error": "too large"}, 413)
+            return
+        body = self.rfile.read(length) if length else b""
+
+        if path == "/api/email-ticket":
+            fields, files = parse_multipart(self.headers, body)
+            to_addr = valid_email((fields.get("email") or b"").decode("utf-8", errors="ignore"))
+            if not to_addr:
+                self.send_json({"error": "Enter a valid email address."}, 400)
+                return
+            uploads = files.get("image") or []
+            if not uploads:
+                self.send_json({"error": "Missing ticket image."}, 400)
+                return
+            filename, ctype, payload = uploads[0]
+            if not payload:
+                self.send_json({"error": "Missing ticket image."}, 400)
+                return
+            if "jpeg" not in (ctype or "") and "jpg" not in (ctype or "") and not str(filename).lower().endswith((".jpg", ".jpeg")):
+                # still accept browser jpeg blobs that omit a precise type
+                if not payload.startswith(b"\xff\xd8"):
+                    self.send_json({"error": "Ticket image must be a JPEG."}, 400)
+                    return
+            place = (fields.get("place") or b"").decode("utf-8", errors="ignore").strip()
+            passenger = (fields.get("passenger") or b"").decode("utf-8", errors="ignore").strip()
+            safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "-", Path(filename).name)[:80] or "ticket-4x6.jpg"
+            if not safe_name.lower().endswith((".jpg", ".jpeg")):
+                safe_name += ".jpg"
+            try:
+                method = send_ticket_email(to_addr, place, passenger, payload, safe_name)
+            except Exception as exc:  # noqa: BLE001 - return the send failure to the page
+                self.send_json({"error": str(exc) or "Could not send the email."}, 500)
+                return
+            self.send_json({"ok": True, "email": to_addr, "method": method})
+            return
+
         match = re.match(r"^/api/media/([^/]+)/?$", path)
         if not match:
             self.send_error(404)
@@ -224,11 +339,6 @@ class Handler(SimpleHTTPRequestHandler):
         if not code:
             self.send_json({"error": "invalid code"}, 400)
             return
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > 80 * 1024 * 1024:
-            self.send_json({"error": "too large"}, 413)
-            return
-        body = self.rfile.read(length) if length else b""
         fields, files = parse_multipart(self.headers, body)
         try:
             meta = json.loads(fields.get("meta", b"{}").decode("utf-8"))

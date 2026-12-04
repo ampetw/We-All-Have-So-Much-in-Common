@@ -276,6 +276,29 @@
         <div id="print-grid" class="print-grid"></div>
       </section>
 
+      <section id="email" class="view view-email" data-view="email" hidden>
+        <a class="back-link" href="#/community">Back</a>
+        <h1 class="email-title">Email Ticket</h1>
+        <div class="email-layout">
+          <div class="email-preview" data-email-preview></div>
+          <form class="email-form" data-email-form>
+            <label class="email-label" for="email-address">Email</label>
+            <input
+              id="email-address"
+              class="email-input"
+              data-email-address
+              type="email"
+              name="email"
+              autocomplete="email"
+              required
+              placeholder="name@email.com"
+            />
+            <button type="submit" class="email-send" data-email-send>Send Ticket</button>
+            <p class="email-status" data-email-status hidden></p>
+          </form>
+        </div>
+      </section>
+
       <section id="ticket-view" class="view view-ticket" data-view="ticket" hidden>
         <a class="back-link" href="#/community">Back</a>
         <div id="ticket-full" class="ticket-full"></div>
@@ -370,6 +393,7 @@
     </main>
 
     <script src="qrcode.min.js"></script>
+    <script src="html2canvas.min.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
