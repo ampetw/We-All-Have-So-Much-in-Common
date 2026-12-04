@@ -136,6 +136,7 @@ def send_ticket_email(to_addr: str, place: str, passenger: str, image: bytes, fi
         return "smtp"
 
     if sys.platform == "darwin":
+        # Send through Mail without opening a compose window or activating the app.
         outbox = DATA / "outbox"
         outbox.mkdir(parents=True, exist_ok=True)
         path = outbox / filename
@@ -150,8 +151,8 @@ tell application "Mail"
   tell newMessage
     make new to recipient at end of to recipients with properties {{address:"{applescript_string(to_addr)}"}}
     make new attachment with properties {{file name:POSIX file "{path}"}} at after the last paragraph
+    send
   end tell
-  send newMessage
 end tell
 '''
         result = subprocess.run(

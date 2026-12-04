@@ -1461,7 +1461,10 @@ function bindDateInputs() {
   });
 }
 
-const DESIGN_BOARD = 400;
+/* Match the ticket-body aspect (~4x6 ticket with header removed). */
+const DESIGN_W = 400;
+const DESIGN_H = 432;
+const DESIGN_BOARD = DESIGN_W;
 let draftDesign = [];
 let draftDesignMode = "pattern";
 let designShapes = [];
@@ -1475,8 +1478,8 @@ function cleanDesign(list) {
     .map((shape) => ({
       id: String(shape.id || itemId("s")),
       type: shape.type,
-      x: Number(shape.x) || DESIGN_BOARD / 2,
-      y: Number(shape.y) || DESIGN_BOARD / 2,
+      x: Number(shape.x) || DESIGN_W / 2,
+      y: Number(shape.y) || DESIGN_H / 2,
       w: Math.max(16, Number(shape.w) || 80),
       h: Math.max(16, Number(shape.h) || 80),
       rotation: Number(shape.rotation) || 0,
@@ -1509,7 +1512,7 @@ function designMarks(shapes) {
 function designSymbolSvg(shapes) {
   const marks = designMarks(shapes);
   if (!marks) return "";
-  return `<svg class="design-pattern" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><rect width="400" height="400" fill="#000"/>${marks}</svg>`;
+  return `<svg class="design-pattern" viewBox="0 0 ${DESIGN_W} ${DESIGN_H}" preserveAspectRatio="none" aria-hidden="true"><rect width="${DESIGN_W}" height="${DESIGN_H}" fill="#000"/>${marks}</svg>`;
 }
 
 function designArtSvg(shapes, id, mode) {
@@ -1530,12 +1533,12 @@ function designPatternSvg(shapes) {
   if (!marks) return "";
   const tile = 104;
   let tiles = "";
-  for (let y = 0; y < 400; y += tile) {
-    for (let x = 0; x < 400; x += tile) {
-      tiles += `<svg x="${x}" y="${y}" width="${tile}" height="${tile}" viewBox="0 0 400 400" overflow="hidden">${marks}</svg>`;
+  for (let y = 0; y < DESIGN_H; y += tile) {
+    for (let x = 0; x < DESIGN_W; x += tile) {
+      tiles += `<svg x="${x}" y="${y}" width="${tile}" height="${tile}" viewBox="0 0 ${DESIGN_W} ${DESIGN_H}" overflow="hidden">${marks}</svg>`;
     }
   }
-  return `<svg class="design-pattern" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="400" height="400" fill="#000"/>${tiles}</svg>`;
+  return `<svg class="design-pattern" viewBox="0 0 ${DESIGN_W} ${DESIGN_H}" preserveAspectRatio="none" aria-hidden="true"><rect width="${DESIGN_W}" height="${DESIGN_H}" fill="#000"/>${tiles}</svg>`;
 }
 
 function renderEditorPattern() {
@@ -1573,6 +1576,7 @@ function toLocal(shape, point) {
 function renderDesignBoard() {
   const svg = document.querySelector("[data-design-board]");
   if (!svg) return;
+  svg.setAttribute("viewBox", `0 0 ${DESIGN_W} ${DESIGN_H}`);
   const ordered = [...designShapes].sort((a, b) => (a.id === selectedShapeId) - (b.id === selectedShapeId));
   let markup = ordered
     .map((shape) => {
@@ -1606,7 +1610,7 @@ function renderDesignExamples() {
         `<g transform="translate(${shape.x} ${shape.y}) rotate(${shape.rotation || 0})">${shapeGeometry(shape, "#fff")}</g>`
     )
     .join("");
-  symbol.innerHTML = `<svg viewBox="0 0 400 400" aria-hidden="true">${marks}</svg>`;
+  symbol.innerHTML = `<svg viewBox="0 0 ${DESIGN_W} ${DESIGN_H}" aria-hidden="true">${marks}</svg>`;
   pattern.innerHTML = designShapes.length ? designPatternSvg(designShapes, "design-live") : "";
 }
 
@@ -1629,8 +1633,8 @@ function addDesignShape(type, x, y) {
   const shape = {
     id: itemId("s"),
     type,
-    x: Number.isFinite(x) ? Math.min(DESIGN_BOARD - 24, Math.max(24, x)) : spot[0],
-    y: Number.isFinite(y) ? Math.min(DESIGN_BOARD - 24, Math.max(24, y)) : spot[1],
+    x: Number.isFinite(x) ? Math.min(DESIGN_W - 24, Math.max(24, x)) : spot[0],
+    y: Number.isFinite(y) ? Math.min(DESIGN_H - 24, Math.max(24, y)) : spot[1],
     w,
     h,
     rotation: 0,
@@ -1942,24 +1946,13 @@ function bindEmail() {
       return;
     }
     if (send) send.disabled = true;
-    setEmailStatus("Preparing your 4x6 ticket…");
+    setEmailStatus("Sending…");
     try {
-      const blob = await ticketJpegBlob(ticket);
       await ensureApi();
       if (!apiAvailable) {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `${ticket.place || "ticket"}-4x6.jpg`;
-        link.click();
-        URL.revokeObjectURL(url);
-        location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(
-          `Ticket: ${ticket.place || "Memory"}`
-        )}&body=${encodeURIComponent("Your 4x6 ticket JPEG was downloaded. Attach that file to this email and send it.")}`;
-        setEmailStatus("Downloaded the JPEG. Attach it in your email app to send.");
-        return;
+        throw new Error("Keep the local server running, then try again.");
       }
-      setEmailStatus("Sending…");
+      const blob = await ticketJpegBlob(ticket);
       const data = new FormData();
       data.append("email", email);
       data.append("code", ticket.code);
