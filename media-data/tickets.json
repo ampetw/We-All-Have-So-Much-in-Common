@@ -163,5 +163,101 @@
     ],
     "designMode": "symbol",
     "updatedAt": 1796363616209
+  },
+  {
+    "id": 3,
+    "place": "BUSAN",
+    "date": "07/01/2026",
+    "passenger": "AMELIE",
+    "memory": "",
+    "ombreStart": "#e9ca30",
+    "ombreEnd": "#e4451a",
+    "typeColor": "#000000",
+    "code": "j3jqudxd",
+    "design": [
+      {
+        "id": "s-mx8knla096cv",
+        "type": "rectangle",
+        "x": 109.31625366210938,
+        "y": 135.7467498779297,
+        "w": 150,
+        "h": 64,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx8knlotjnxk",
+        "type": "rectangle",
+        "x": 314.93060302734375,
+        "y": 188.47959899902344,
+        "w": 150,
+        "h": 64,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx8knlx5mrvy",
+        "type": "rectangle",
+        "x": 200,
+        "y": 280,
+        "w": 150,
+        "h": 64,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx8knm3mcei0",
+        "type": "rectangle",
+        "x": 74.98820495605469,
+        "y": 356.6033935546875,
+        "w": 150,
+        "h": 64,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx8knma4wd57",
+        "type": "rectangle",
+        "x": 308.4026794433594,
+        "y": 350.4041442871094,
+        "w": 150,
+        "h": 64,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx8knmglb5b0",
+        "type": "rectangle",
+        "x": 123.62762451171875,
+        "y": 222.46707153320312,
+        "w": 150,
+        "h": 64,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx8knmml39yn",
+        "type": "rectangle",
+        "x": 85.83628845214844,
+        "y": 83.18773651123047,
+        "w": 150,
+        "h": 64,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx8knmuhcxuf",
+        "type": "rectangle",
+        "x": 287.006591796875,
+        "y": 77.5886459350586,
+        "w": 150,
+        "h": 64,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx8knn0y27ar",
+        "type": "rectangle",
+        "x": 338.71728515625,
+        "y": 406.3973693847656,
+        "w": 150,
+        "h": 64,
+        "rotation": 0
+      }
+    ],
+    "designMode": "pattern",
+    "updatedAt": 1796364062786
   }
 ]
