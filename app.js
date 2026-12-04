@@ -1311,10 +1311,12 @@ async function openMemoryPage(code, editable, fromCommunity = false) {
   forgetObjectUrls();
   currentMemoryCode = code;
   memoryEditable = Boolean(editable);
-  const communityView = Boolean(fromCommunity) && !memoryEditable;
-  // QR / public scan links are preview-only. Edit + Back only from Community.
-  memoryView.classList.toggle("is-community-view", communityView);
-  memoryView.classList.toggle("is-qr-scan", !communityView && !memoryEditable);
+  const fromCommunityView = Boolean(fromCommunity) && !memoryEditable;
+  // QR scan uses the same cream preview as Community "view ticket",
+  // just without the Edit / Back chrome.
+  const previewOnly = !memoryEditable;
+  memoryView.classList.toggle("is-community-view", previewOnly);
+  memoryView.classList.toggle("is-qr-scan", false);
   memoryView.classList.toggle("is-editable", memoryEditable);
   memoryView.classList.add("is-loading-media");
   const published = loadTickets().some((item) => item.code === code);
@@ -1322,13 +1324,13 @@ async function openMemoryPage(code, editable, fromCommunity = false) {
   const previewTop = document.querySelector(".memory-preview-top");
   const previewBack = document.querySelector(".memory-preview-back");
   const editTicket = document.querySelector("[data-edit-ticket]");
-  if (previewTop) previewTop.hidden = !communityView;
+  if (previewTop) previewTop.hidden = !fromCommunityView;
   if (previewBack) {
-    previewBack.hidden = !communityView;
+    previewBack.hidden = !fromCommunityView;
     previewBack.href = published ? "#/community" : "#/new";
   }
   if (editTicket) {
-    const showEdit = communityView && published;
+    const showEdit = fromCommunityView && published;
     editTicket.hidden = !showEdit;
     editTicket.href = showEdit ? `#/edit/${encodeURIComponent(code)}` : "#/community";
   }
