@@ -883,6 +883,113 @@ function normalizeAudioType(type, filename = "") {
   return String(type || "").trim();
 }
 
+function audioExtensionFor(type, filename = "") {
+  const normalized = normalizeAudioType(type, filename);
+  if (normalized === "audio/mp4") return ".m4a";
+  if (normalized === "audio/mpeg") return ".mp3";
+  if (normalized === "audio/wav") return ".wav";
+  if (normalized === "audio/ogg") return ".ogg";
+  if (normalized === "audio/webm") return ".webm";
+  const match = String(filename || "").toLowerCase().match(/\.[a-z0-9]+$/);
+  return match ? match[0] : ".wav";
+}
+
+function isPhoneFriendlyAudio(type, filename = "") {
+  const normalized = normalizeAudioType(type, filename);
+  return normalized === "audio/mp4" || normalized === "audio/mpeg" || normalized === "audio/wav";
+}
+
+function audioBufferToWavBlob(buffer, sampleRate = 22050) {
+  const channel = buffer.numberOfChannels > 0 ? buffer.getChannelData(0) : new Float32Array(0);
+  const ratio = buffer.sampleRate / sampleRate;
+  const length = Math.max(1, Math.floor(channel.length / ratio));
+  const samples = new Float32Array(length);
+  for (let i = 0; i < length; i += 1) {
+    const index = Math.min(channel.length - 1, Math.floor(i * ratio));
+    samples[i] = channel[index] || 0;
+  }
+  const bytesPerSample = 2;
+  const dataSize = samples.length * bytesPerSample;
+  const out = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(out);
+  const writeString = (offset, text) => {
+    for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  writeString(0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeString(8, "WAVE");
+  writeString(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * bytesPerSample, true);
+  view.setUint16(32, bytesPerSample, true);
+  view.setUint16(34, 8 * bytesPerSample, true);
+  writeString(36, "data");
+  view.setUint32(40, dataSize, true);
+  let offset = 44;
+  for (let i = 0; i < samples.length; i += 1) {
+    const sample = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+    offset += 2;
+  }
+  return new Blob([out], { type: "audio/wav" });
+}
+
+async function ensurePlayableAudio(blob, filename = "") {
+  if (!blob) return null;
+  const originalType = blob.type || "";
+  if (isPhoneFriendlyAudio(originalType, filename)) {
+    const type = normalizeAudioType(originalType, filename);
+    return {
+      blob,
+      type,
+      ext: audioExtensionFor(type, filename),
+      name: filename || `voice${audioExtensionFor(type, filename)}`,
+    };
+  }
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) throw new Error("no audio context");
+    const ctx = new AudioCtx();
+    try {
+      const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+      const wav = audioBufferToWavBlob(decoded, 22050);
+      return {
+        blob: wav,
+        type: "audio/wav",
+        ext: ".wav",
+        name: `${String(filename || "voice").replace(/\.[^.]+$/, "") || "voice"}.wav`,
+      };
+    } finally {
+      await ctx.close().catch(() => {});
+    }
+  } catch {
+    const type = normalizeAudioType(originalType, filename) || "audio/webm";
+    return {
+      blob,
+      type,
+      ext: audioExtensionFor(type, filename),
+      name: filename || `voice${audioExtensionFor(type, filename)}`,
+    };
+  }
+}
+
+async function prepareVoiceItem(item) {
+  const raw = (await fileBlob(item)) || item.blob;
+  if (!raw) return item;
+  const playable = await ensurePlayableAudio(raw, item.name || item.src || "");
+  if (!playable) return item;
+  item.blob = playable.blob;
+  item.type = playable.type;
+  item.name = playable.name;
+  if (!item.src || item.src.startsWith("blob:")) {
+    item.src = useObjectUrl(playable.blob);
+  }
+  return item;
+}
+
 async function fetchStaticMedia(code) {
   const roots = [...new Set([siteRoot(), PUBLIC_SITE].map((root) => String(root || "").replace(/\/$/, "")).filter(Boolean))];
   for (const root of roots) {
@@ -1401,6 +1508,22 @@ function voiceItemFromFile(file) {
   };
 }
 
+async function addPreparedVoice(targetItems, rawBlob, name = "") {
+  const id = itemId("v");
+  const playable = await ensurePlayableAudio(rawBlob, name || `${id}.webm`);
+  if (!playable?.blob?.size) return null;
+  const item = {
+    kind: "voice",
+    id,
+    blob: playable.blob,
+    type: playable.type,
+    src: useObjectUrl(playable.blob),
+    name: playable.name || `${id}${playable.ext}`,
+  };
+  targetItems.push(item);
+  return item;
+}
+
 async function startVoiceMemo() {
   if (!memoryEditable) return;
   if (activeRecorder && activeRecorder.state === "recording") {
@@ -1411,13 +1534,13 @@ async function startVoiceMemo() {
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     const file = await pickAudioFile();
     if (!file) return;
-    memoryItems.push(voiceItemFromFile(file));
+    await addPreparedVoice(memoryItems, file, file.name || "");
     renderMemoryList();
     return;
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   activeStream = stream;
-  // Prefer mp4/aac on iPhone Safari — webm/opus often will not play after scan.
+  // Prefer mp4/aac on iPhone Safari — webm/opus is converted to WAV when needed.
   const types = ["audio/mp4", "audio/aac", "audio/webm;codecs=opus", "audio/webm"];
   const mimeType = types.find((type) => MediaRecorder.isTypeSupported(type)) || "";
   const chunks = [];
@@ -1433,14 +1556,7 @@ async function startVoiceMemo() {
     const blob = new Blob(chunks, { type: activeRecorder?.mimeType || mimeType || chunks[0]?.type || "audio/webm" });
     activeRecorder = null;
     if (!blob.size) return;
-    memoryItems.push({
-      kind: "voice",
-      id: itemId("v"),
-      blob,
-      type: blob.type,
-      src: "",
-    });
-    renderMemoryList();
+    addPreparedVoice(memoryItems, blob).then(() => renderMemoryList());
   });
   activeRecorder.start();
 }
@@ -1457,6 +1573,13 @@ async function saveMemoryPage() {
   stopActiveMedia();
   collectTextBodies();
   const ticket = findTicketByCode(currentMemoryCode) || snapshotEditor();
+  setMemoryStatus("Saving…");
+  const texts = memoryItems.filter((item) => item.kind === "text" && String(item.body || "").trim());
+  const voices = memoryItems.filter((item) => item.kind === "voice");
+  const files = memoryItems.filter((item) => item.kind === "file");
+  for (const item of voices) {
+    await prepareVoiceItem(item);
+  }
   const payload = {
     code: currentMemoryCode,
     place: ticket.place || "",
@@ -1466,29 +1589,23 @@ async function saveMemoryPage() {
     ombreStart: ticket.ombreStart || DEFAULT_OMBRE.start,
     ombreEnd: ticket.ombreEnd || DEFAULT_OMBRE.end,
     typeColor: ticket.typeColor || DEFAULT_TYPE_COLOR,
-    texts: memoryItems
-      .filter((item) => item.kind === "text" && item.body.trim())
-      .map((item) => ({ id: item.id, body: item.body.trim() })),
-    voices: voiceMeta(memoryItems),
+    texts: texts.map((item) => ({ id: item.id, body: item.body.trim() })),
+    voices: voiceMeta(voices),
   };
   const data = new FormData();
   data.append("meta", JSON.stringify(payload));
-  for (const item of memoryItems) {
-    if (item.kind === "voice") {
-      if (item.blob) {
-        data.append(`voice-${item.id}`, item.blob, item.name || `${item.id}.webm`);
-      } else if (item.src) {
-        const blob = await fetch(item.src).then((res) => res.blob());
-        data.append(`voice-${item.id}`, blob, item.name || `${item.id}.webm`);
-      }
-    }
-    if (item.kind === "file") {
-      if (item.blob) {
-        data.append(`file-${item.id}`, item.blob, item.name || "attachment");
-      } else if (item.src) {
-        const blob = await fetch(item.src).then((res) => res.blob());
-        data.append(`file-${item.id}`, blob, item.name || "attachment");
-      }
+  for (const item of voices) {
+    const blob = item.blob || (await fileBlob(item));
+    if (!blob) continue;
+    const filename = item.name || `${item.id}${audioExtensionFor(item.type, item.name)}`;
+    data.append(`voice-${item.id}`, blob, filename);
+  }
+  for (const item of files) {
+    if (item.blob) {
+      data.append(`file-${item.id}`, item.blob, item.name || "attachment");
+    } else if (item.src) {
+      const blob = await fetch(item.src).then((res) => res.blob());
+      data.append(`file-${item.id}`, blob, item.name || "attachment");
     }
   }
   const markSaved = () => {
@@ -1498,10 +1615,6 @@ async function saveMemoryPage() {
       if (memoryEls.save.textContent === "Saved") memoryEls.save.textContent = "Save";
     }, 1400);
   };
-  setMemoryStatus("Saving…");
-  const texts = memoryItems.filter((item) => item.kind === "text" && String(item.body || "").trim());
-  const voices = memoryItems.filter((item) => item.kind === "voice");
-  const files = memoryItems.filter((item) => item.kind === "file");
   await ensureApi();
   if (apiAvailable && storageAvailable) {
     try {
@@ -1525,7 +1638,7 @@ async function saveMemoryPage() {
       markSaved();
       return;
     } catch (error) {
-      setMemoryStatus(error?.message || "Could not save images to the live site.");
+      setMemoryStatus(error?.message || "Could not save media to the live site.");
       return;
     }
   }
@@ -1554,7 +1667,7 @@ function bindMemoryPage() {
       const file = await pickAudioFile();
       setVoiceButton(false);
       if (file) {
-        memoryItems.push(voiceItemFromFile(file));
+        await addPreparedVoice(memoryItems, file, file.name || "");
         renderMemoryList();
         setMemoryStatus("");
         return;
@@ -2632,13 +2745,13 @@ async function startDraftVoice() {
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     const file = await pickAudioFile();
     if (!file) return;
-    draftItems.push(voiceItemFromFile(file));
+    await addPreparedVoice(draftItems, file, file.name || "");
     renderScanPreview();
     return;
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   draftStream = stream;
-  // Prefer mp4/aac on iPhone Safari — webm/opus often will not play after scan.
+  // Prefer mp4/aac on iPhone Safari — webm/opus is converted to WAV when needed.
   const types = ["audio/mp4", "audio/aac", "audio/webm;codecs=opus", "audio/webm"];
   const mimeType = types.find((type) => MediaRecorder.isTypeSupported(type)) || "";
   const chunks = [];
@@ -2654,8 +2767,7 @@ async function startDraftVoice() {
     const blob = new Blob(chunks, { type: draftRecorder?.mimeType || mimeType || chunks[0]?.type || "audio/webm" });
     draftRecorder = null;
     if (!blob.size) return;
-    draftItems.push({ kind: "voice", id: itemId("v"), blob, type: blob.type, src: "" });
-    renderScanPreview();
+    addPreparedVoice(draftItems, blob).then(() => renderScanPreview());
   });
   draftRecorder.start();
 }
@@ -2687,6 +2799,9 @@ async function fileBlob(item) {
 }
 
 async function postMediaToApi(code, ticket, texts, voices, files) {
+  for (const item of voices) {
+    await prepareVoiceItem(item);
+  }
   const payload = {
     code,
     place: ticket.place || "",
@@ -2704,7 +2819,11 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
   for (const item of voices) {
     const blob = await fileBlob(item);
     if (!blob) continue;
-    data.append(`voice-${item.id}`, blob, item.name || `${item.id}.webm`);
+    data.append(
+      `voice-${item.id}`,
+      blob,
+      item.name || `${item.id}${audioExtensionFor(item.type, item.name)}`
+    );
   }
   for (const item of files) {
     const blob = await fileBlob(item);
@@ -2712,7 +2831,11 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
     data.append(`file-${item.id}`, blob, item.name || "image");
   }
   const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`), { method: "POST", body: data });
-  return response.ok;
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    throw new Error(detail.error || "media upload failed");
+  }
+  return true;
 }
 
 async function saveDraftMedia(code, ticket, force = false) {
@@ -2782,7 +2905,7 @@ function bindScanPreview() {
       const file = await pickAudioFile();
       setDraftVoiceButton(false);
       if (file) {
-        draftItems.push(voiceItemFromFile(file));
+        await addPreparedVoice(draftItems, file, file.name || "");
         renderScanPreview();
         setScanStatus("");
         return;
