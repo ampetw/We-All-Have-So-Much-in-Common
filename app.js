@@ -452,14 +452,21 @@ async function saveTickets(tickets) {
   // Merge with the latest server catalog before writing so one browser
   // doesn't wipe tickets saved from another device.
   let toSave = normalized;
+  let remote = null;
   try {
-    const remote = await fetchRemoteTickets();
+    remote = await fetchRemoteTickets();
     if (Array.isArray(remote)) toSave = mergeTicketLists(normalized, remote);
   } catch {
-    /* keep the local list */
+    remote = null;
   }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
   await writeTicketsBackup(toSave);
+  await ensureApi();
+  if (apiAvailable && storageAvailable && !Array.isArray(remote)) {
+    // Refuse to publish a partial local list when the live catalog is unreachable.
+    console.warn("Ticket publish skipped: could not load the live catalog for merge.");
+    return false;
+  }
   const published = await publishTickets(toSave);
   return published;
 }
@@ -669,7 +676,16 @@ function stashEditorDraft() {
     /* private mode */
   }
   window.clearTimeout(draftSaveTimer);
-  if (draftItems.length) saveDraftMedia(editorCode, snapshotEditor(), true);
+  // Keep drafts local only. Publishing on every keystroke can wipe remote
+  // media when blobs are not ready yet (or race with Save Ticket).
+  if (draftItems.length && editorCode) {
+    const ticket = snapshotEditor();
+    collectDraftTextBodies();
+    const texts = draftItems.filter((item) => item.kind === "text" && String(item.body || "").trim());
+    const voices = draftItems.filter((item) => item.kind === "voice");
+    const files = draftItems.filter((item) => item.kind === "file");
+    storeMediaLocally(editorCode, ticket, texts, voices, files).catch(() => {});
+  }
 }
 
 async function restoreEditorDraft() {
@@ -955,7 +971,7 @@ async function ensurePlayableAudio(blob, filename = "") {
     const ctx = new AudioCtx();
     try {
       const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
-      const wav = audioBufferToWavBlob(decoded, 22050);
+      const wav = audioBufferToWavBlob(decoded, 16000);
       return {
         blob: wav,
         type: "audio/wav",
@@ -2798,11 +2814,57 @@ async function fileBlob(item) {
   }
 }
 
-async function postMediaToApi(code, ticket, texts, voices, files) {
-  for (const item of voices) {
-    await prepareVoiceItem(item);
+const MAX_MEDIA_UPLOAD_BYTES = 3.2 * 1024 * 1024;
+
+async function compressImageBlob(blob, name = "image") {
+  if (!blob || !(blob.type || "").startsWith("image/")) return { blob, name, type: blob?.type || "image/jpeg" };
+  if ((blob.type || "") === "image/gif") return { blob, name, type: blob.type };
+  try {
+    const bitmap = await createImageBitmap(blob);
+    const maxEdge = 1600;
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close?.();
+    const qualities = [0.82, 0.7, 0.58, 0.45];
+    let best = blob;
+    for (const quality of qualities) {
+      const compressed = await new Promise((resolve) => {
+        canvas.toBlob((result) => resolve(result), "image/jpeg", quality);
+      });
+      if (!compressed) break;
+      best = compressed;
+      if (compressed.size <= MAX_MEDIA_UPLOAD_BYTES) break;
+    }
+    const outName = String(name || "image").replace(/\.[^.]+$/, "") + ".jpg";
+    return { blob: best, name: outName, type: "image/jpeg" };
+  } catch {
+    return { blob, name, type: blob.type || "image/jpeg" };
   }
-  const payload = {
+}
+
+async function postMediaForm(code, payload, appenders = []) {
+  const data = new FormData();
+  data.append("meta", JSON.stringify(payload));
+  for (const append of appenders) append(data);
+  const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`), {
+    method: "POST",
+    body: data,
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    throw new Error(detail.error || "media upload failed");
+  }
+  return response.json();
+}
+
+function mediaTicketPayload(code, ticket, texts, extra = {}) {
+  return {
     code,
     place: ticket.place || "",
     passenger: ticket.passenger || "",
@@ -2812,29 +2874,122 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
     ombreEnd: ticket.ombreEnd || DEFAULT_OMBRE.end,
     typeColor: ticket.typeColor || DEFAULT_TYPE_COLOR,
     texts: texts.map((item) => ({ id: item.id, body: String(item.body || "") })),
-    voices: voiceMeta(voices.map((item) => ({ ...item, kind: "voice" }))),
+    ...extra,
   };
-  const data = new FormData();
-  data.append("meta", JSON.stringify(payload));
+}
+
+async function postMediaToApi(code, ticket, texts, voices, files) {
+  for (const item of voices) {
+    await prepareVoiceItem(item);
+  }
+
+  const preparedVoices = [];
   for (const item of voices) {
     const blob = await fileBlob(item);
     if (!blob) throw new Error("A voice memo could not be prepared for upload.");
-    data.append(
-      `voice-${item.id}`,
+    if (blob.size > MAX_MEDIA_UPLOAD_BYTES) {
+      throw new Error("A voice memo is too large to upload. Try a shorter recording.");
+    }
+    preparedVoices.push({
+      id: item.id,
       blob,
-      item.name || `${item.id}${audioExtensionFor(item.type, item.name)}`
+      type: item.type || blob.type || "audio/webm",
+      name: item.name || `${item.id}${audioExtensionFor(item.type, item.name)}`,
+      title: item.title || "",
+      filename: `voice-${item.id}${audioExtensionFor(item.type || blob.type, item.name)}`,
+    });
+  }
+
+  const preparedFiles = [];
+  for (const item of files) {
+    const raw = await fileBlob(item);
+    if (!raw) throw new Error("An image could not be prepared for upload.");
+    const compressed = await compressImageBlob(raw, item.name || "image");
+    if (compressed.blob.size > MAX_MEDIA_UPLOAD_BYTES) {
+      throw new Error("An image is still too large to upload after compressing.");
+    }
+    item.blob = compressed.blob;
+    item.type = compressed.type;
+    item.name = compressed.name;
+    preparedFiles.push({
+      id: item.id,
+      blob: compressed.blob,
+      type: compressed.type,
+      name: compressed.name,
+      filename: `file-${item.id}-${String(compressed.name || "image")
+        .replace(/[^a-zA-Z0-9._-]+/g, "-")
+        .slice(0, 80)}`,
+    });
+  }
+
+  const totalBytes =
+    preparedVoices.reduce((sum, item) => sum + item.blob.size, 0) +
+    preparedFiles.reduce((sum, item) => sum + item.blob.size, 0);
+
+  const voiceMetaList = preparedVoices.map((item) => ({
+    id: item.id,
+    filename: item.filename,
+    type: item.type,
+    title: item.title || "",
+  }));
+  const fileMetaList = preparedFiles.map((item) => ({
+    id: item.id,
+    filename: item.filename,
+    name: item.name,
+    type: item.type,
+  }));
+
+  // Small enough: one request with everything.
+  if (totalBytes <= MAX_MEDIA_UPLOAD_BYTES) {
+    await postMediaForm(
+      code,
+      mediaTicketPayload(code, ticket, texts, {
+        mode: "replace",
+        voices: voiceMeta(voices.map((item) => ({ ...item, kind: "voice" }))),
+      }),
+      [
+        (data) => {
+          for (const item of preparedVoices) {
+            data.append(`voice-${item.id}`, item.blob, item.name);
+          }
+          for (const item of preparedFiles) {
+            data.append(`file-${item.id}`, item.blob, item.name);
+          }
+        },
+      ]
+    );
+    return true;
+  }
+
+  // Too large together: upload each binary, then finalize meta so counts stick.
+  for (const item of preparedVoices) {
+    await postMediaForm(
+      code,
+      mediaTicketPayload(code, ticket, texts, {
+        mode: "merge-file",
+        voices: [{ id: item.id, title: item.title || "" }],
+      }),
+      [(data) => data.append(`voice-${item.id}`, item.blob, item.name)]
     );
   }
-  for (const item of files) {
-    const blob = await fileBlob(item);
-    if (!blob) throw new Error("An image could not be prepared for upload.");
-    data.append(`file-${item.id}`, blob, item.name || "image");
+  for (const item of preparedFiles) {
+    await postMediaForm(
+      code,
+      mediaTicketPayload(code, ticket, texts, {
+        mode: "merge-file",
+        voices: [],
+      }),
+      [(data) => data.append(`file-${item.id}`, item.blob, item.name)]
+    );
   }
-  const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`), { method: "POST", body: data });
-  if (!response.ok) {
-    const detail = await response.json().catch(() => ({}));
-    throw new Error(detail.error || "media upload failed");
-  }
+  await postMediaForm(
+    code,
+    mediaTicketPayload(code, ticket, texts, {
+      mode: "replace",
+      voices: voiceMetaList,
+      files: fileMetaList,
+    })
+  );
   return true;
 }
 
@@ -3378,8 +3533,24 @@ async function saveEditorTicket() {
         return false;
       }
       const media = await response.json();
-      if (!media || media.code !== code || String(media.place || "") !== place || String(media.passenger || "") !== passenger) {
-        setScanStatus("Ticket media did not publish for QR scans. Save again.");
+      const expectedTexts = draftItems.filter((item) => item.kind === "text" && String(item.body || "").trim()).length;
+      const expectedVoices = draftItems.filter((item) => item.kind === "voice").length;
+      const expectedFiles = draftItems.filter((item) => item.kind === "file").length;
+      const gotTexts = (media.texts || []).length;
+      const gotVoices = (media.voices || []).length;
+      const gotFiles = (media.files || []).length;
+      if (
+        !media ||
+        media.code !== code ||
+        String(media.place || "") !== place ||
+        String(media.passenger || "") !== passenger ||
+        gotTexts < expectedTexts ||
+        gotVoices < expectedVoices ||
+        gotFiles < expectedFiles
+      ) {
+        setScanStatus(
+          `Ticket media incomplete (text ${gotTexts}/${expectedTexts}, voice ${gotVoices}/${expectedVoices}, images ${gotFiles}/${expectedFiles}). Save again.`
+        );
         return false;
       }
     } catch {

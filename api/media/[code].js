@@ -1,5 +1,7 @@
 const { storageReady, emptyMedia, readMedia, writeMedia } = require("../lib/media-store");
 
+const MAX_UPLOAD_BYTES = 3.5 * 1024 * 1024;
+
 function safeCode(value) {
   const code = String(value || "")
     .trim()
@@ -76,7 +78,11 @@ module.exports = async function handler(req, res) {
         res.status(404).json({ error: "storage unavailable" });
         return;
       }
-      const saved = (await readMedia(code)) || emptyMedia(code);
+      const saved = await readMedia(code);
+      if (!saved) {
+        res.status(404).json({ error: "media not found" });
+        return;
+      }
       res.status(200).json(saved);
       return;
     }
@@ -116,6 +122,15 @@ module.exports = async function handler(req, res) {
     } catch {
       res.status(400).json({ error: "invalid meta" });
       return;
+    }
+
+    for (const file of Object.values(parts.files)) {
+      if (file?.data?.length > MAX_UPLOAD_BYTES) {
+        res.status(413).json({
+          error: "A media file is too large to upload. Use a shorter voice memo or a smaller image.",
+        });
+        return;
+      }
     }
 
     const texts = [];
@@ -176,20 +191,72 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    const saved = {
-      code,
-      place: String(meta.place || ""),
-      passenger: String(meta.passenger || ""),
-      date: String(meta.date || ""),
-      memory: String(meta.memory || ""),
-      ombreStart: String(meta.ombreStart || "#e9ca30"),
-      ombreEnd: String(meta.ombreEnd || "#e4451a"),
-      typeColor: String(meta.typeColor || "#000000"),
-      texts,
-      voices,
-      files,
-      savedAt: Date.now(),
-    };
+    const mode = String(meta.mode || "replace");
+    const existing = (await readMedia(code)) || emptyMedia(code);
+
+    // Allow meta-only finalize that keeps already-uploaded binaries by filename.
+    if (!uploads.length && mode === "replace") {
+      for (const item of meta.voices || []) {
+        const filename = String(item.filename || "").trim();
+        if (!filename) continue;
+        voices.push({
+          id: String(item.id || `v${voices.length + 1}`),
+          filename,
+          type: item.type || "audio/webm",
+          title: String(item.title || "").trim().slice(0, 48),
+          ...(item.url ? { url: item.url } : {}),
+        });
+      }
+      for (const item of meta.files || []) {
+        const filename = String(item.filename || "").trim();
+        if (!filename) continue;
+        files.push({
+          id: String(item.id || `f${files.length + 1}`),
+          filename,
+          name: item.name || "attachment",
+          type: item.type || "application/octet-stream",
+          ...(item.url ? { url: item.url } : {}),
+        });
+      }
+    }
+
+    let saved;
+    if (mode === "merge-file") {
+      const byVoice = new Map((existing.voices || []).map((item) => [item.id, item]));
+      const byFile = new Map((existing.files || []).map((item) => [item.id, item]));
+      for (const item of voices) byVoice.set(item.id, item);
+      for (const item of files) byFile.set(item.id, item);
+      saved = {
+        ...existing,
+        code,
+        place: String(meta.place || existing.place || ""),
+        passenger: String(meta.passenger || existing.passenger || ""),
+        date: String(meta.date || existing.date || ""),
+        memory: String(meta.memory || existing.memory || ""),
+        ombreStart: String(meta.ombreStart || existing.ombreStart || "#e9ca30"),
+        ombreEnd: String(meta.ombreEnd || existing.ombreEnd || "#e4451a"),
+        typeColor: String(meta.typeColor || existing.typeColor || "#000000"),
+        texts: texts.length ? texts : existing.texts || [],
+        voices: [...byVoice.values()],
+        files: [...byFile.values()],
+        savedAt: Date.now(),
+      };
+    } else {
+      saved = {
+        code,
+        place: String(meta.place || ""),
+        passenger: String(meta.passenger || ""),
+        date: String(meta.date || ""),
+        memory: String(meta.memory || ""),
+        ombreStart: String(meta.ombreStart || "#e9ca30"),
+        ombreEnd: String(meta.ombreEnd || "#e4451a"),
+        typeColor: String(meta.typeColor || "#000000"),
+        texts,
+        voices,
+        files,
+        savedAt: Date.now(),
+      };
+    }
 
     const written = await writeMedia(code, saved, uploads);
     res.status(200).json(written);

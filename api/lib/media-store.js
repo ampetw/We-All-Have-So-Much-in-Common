@@ -176,17 +176,28 @@ async function readMedia(code) {
   const github = githubConfig();
   if (github) {
     try {
-      return (await readMetaFromGitHub(github, code)) || emptyMedia(code);
+      return await readMetaFromGitHub(github, code);
     } catch {
-      return emptyMedia(code);
+      return null;
     }
   }
   return null;
 }
 
+function baseName(path) {
+  const parts = String(path || "").split("/");
+  return parts[parts.length - 1] || "";
+}
+
 async function writeMedia(code, saved, uploads) {
+  const keepNames = new Set([
+    "meta.json",
+    ...uploads.map((file) => file.filename).filter(Boolean),
+    ...(saved.voices || []).map((item) => item.filename).filter(Boolean),
+    ...(saved.files || []).map((item) => item.filename).filter(Boolean),
+  ]);
+
   if (blobReady()) {
-    await clearBlobMedia(code);
     for (const file of uploads) {
       const uploaded = await putBlobFile(`media/${code}/${file.filename}`, file.data, file.type);
       if (file.kind === "voice") {
@@ -198,6 +209,17 @@ async function writeMedia(code, saved, uploads) {
       }
     }
     await putBlobFile(`media/${code}/meta.json`, JSON.stringify(saved), "application/json");
+    try {
+      const { list, del } = require("@vercel/blob");
+      const { blobs } = await list({ prefix: `media/${code}/`, limit: 200 });
+      await Promise.all(
+        blobs
+          .filter((blob) => !keepNames.has(baseName(blob.pathname)))
+          .map((blob) => del(blob.url))
+      );
+    } catch {
+      /* orphan cleanup is best-effort */
+    }
     return saved;
   }
 
@@ -208,7 +230,8 @@ async function writeMedia(code, saved, uploads) {
     );
   }
 
-  await clearGithubMedia(github, code);
+  // Write binaries first, then meta, then prune. Never delete-before-write,
+  // or a failed upload leaves the ticket with no media.
   for (const file of uploads) {
     await putGithubFile(github, `media-data/${code}/${file.filename}`, file.data, file.type);
   }
@@ -218,6 +241,16 @@ async function writeMedia(code, saved, uploads) {
     JSON.stringify(saved, null, 2),
     "application/json"
   );
+  try {
+    const entries = await listGithubFolder(github, `media-data/${code}`);
+    for (const entry of entries) {
+      if (entry?.type !== "file" || !entry.path || !entry.sha) continue;
+      if (keepNames.has(baseName(entry.path))) continue;
+      await deleteGithubPath(github, entry.path, entry.sha);
+    }
+  } catch {
+    /* orphan cleanup is best-effort */
+  }
   return saved;
 }
 

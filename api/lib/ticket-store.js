@@ -118,14 +118,43 @@ async function readTickets() {
   return null;
 }
 
+function ticketFreshness(ticket) {
+  return Number(ticket?.updatedAt) || Number(ticket?.id) || 0;
+}
+
+function mergeTicketCatalog(incoming, existing) {
+  const byCode = new Map();
+  for (const list of [existing || [], incoming || []]) {
+    for (const ticket of list) {
+      if (!ticket || typeof ticket !== "object") continue;
+      const code = String(ticket.code || "").trim();
+      if (!code) continue;
+      const prev = byCode.get(code);
+      if (!prev || ticketFreshness(ticket) >= ticketFreshness(prev)) {
+        byCode.set(code, ticket);
+      }
+    }
+  }
+  return [...byCode.values()].sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
+}
+
 async function writeTickets(tickets) {
+  let existing = [];
+  try {
+    const current = await readTickets();
+    if (Array.isArray(current)) existing = current;
+  } catch {
+    existing = [];
+  }
+  const merged = mergeTicketCatalog(tickets, existing);
+
   if (blobReady()) {
-    await writeTicketsToBlob(tickets);
+    await writeTicketsToBlob(merged);
     return "blob";
   }
   const github = githubConfig();
   if (github) {
-    await writeTicketsToGitHub(github, tickets);
+    await writeTicketsToGitHub(github, merged);
     return "github";
   }
   throw new Error(
