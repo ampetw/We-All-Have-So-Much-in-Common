@@ -48,8 +48,15 @@ function makeCode() {
 
 function siteRoot() {
   const base = document.querySelector("base");
-  if (!base) return location.origin.replace(/\/$/, "");
-  return new URL(base.getAttribute("href") || "/", location.origin).href.replace(/\/$/, "");
+  if (base) {
+    return new URL(base.getAttribute("href") || "/", location.origin).href.replace(/\/$/, "");
+  }
+  // Project GitHub Pages live under /RepoName — origin alone is not enough.
+  if (/\.github\.io$/i.test(location.hostname)) {
+    const parts = location.pathname.split("/").filter(Boolean);
+    if (parts.length) return `${location.origin}/${parts[0]}`.replace(/\/$/, "");
+  }
+  return location.origin.replace(/\/$/, "");
 }
 
 let shareOrigin = siteRoot();
@@ -194,6 +201,9 @@ function rememberedShareEncoded(code) {
 }
 
 const PUBLIC_SITE = "https://ampetw.github.io/We-All-Have-So-Much-in-Common";
+const MEDIA_REPO = "ampetw/We-All-Have-So-Much-in-Common";
+const MEDIA_BRANCH = "main";
+const MEDIA_RAW_ROOT = `https://raw.githubusercontent.com/${MEDIA_REPO}/${MEDIA_BRANCH}`;
 
 function isLocalHostName(hostname) {
   const host = String(hostname || "").toLowerCase();
@@ -415,15 +425,22 @@ async function fetchRemoteTickets() {
       /* fall through to the published file */
     }
   }
-  try {
-    const url = new URL("media-data/tickets.json", `${siteRoot()}/`).href;
-    const response = await fetch(url, { cache: "no-store" });
-    if (!response.ok) return null;
-    const data = await response.json();
-    return Array.isArray(data) ? data : null;
-  } catch {
-    return null;
+  const catalogUrls = [
+    `${MEDIA_RAW_ROOT}/media-data/tickets.json`,
+    `${PUBLIC_SITE.replace(/\/$/, "")}/media-data/tickets.json`,
+    `${siteRoot()}/media-data/tickets.json`,
+  ];
+  for (const url of [...new Set(catalogUrls)]) {
+    try {
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) continue;
+      const data = await response.json();
+      if (Array.isArray(data)) return data;
+    } catch {
+      /* try the next host */
+    }
   }
+  return null;
 }
 
 async function publishTickets(tickets) {
@@ -873,9 +890,19 @@ async function hydrateTicketFromShare(code) {
 }
 
 function mediaSrc(code, filename) {
-  // Media files are written to the GitHub repo (and served on GitHub Pages).
-  // Vercel deploys often skip those commits, so always load assets from Pages.
-  return `${PUBLIC_SITE.replace(/\/$/, "")}/media-data/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
+  if (!code || !filename) return "";
+  // API-committed binaries are reliably served from raw.githubusercontent.com.
+  // GitHub Pages often 403s those media files even when meta.json exists.
+  return `${MEDIA_RAW_ROOT}/media-data/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
+}
+
+function mediaSrcFallbacks(code, filename) {
+  if (!code || !filename) return [];
+  const encoded = `${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
+  return [
+    `${MEDIA_RAW_ROOT}/media-data/${encoded}`,
+    `${PUBLIC_SITE.replace(/\/$/, "")}/media-data/${encoded}`,
+  ];
 }
 
 function normalizeAudioType(type, filename = "") {
@@ -1007,10 +1034,13 @@ async function prepareVoiceItem(item) {
 }
 
 async function fetchStaticMedia(code) {
-  const roots = [...new Set([siteRoot(), PUBLIC_SITE].map((root) => String(root || "").replace(/\/$/, "")).filter(Boolean))];
-  for (const root of roots) {
+  const urls = [
+    `${MEDIA_RAW_ROOT}/media-data/${encodeURIComponent(code)}/meta.json`,
+    `${PUBLIC_SITE.replace(/\/$/, "")}/media-data/${encodeURIComponent(code)}/meta.json`,
+    `${siteRoot()}/media-data/${encodeURIComponent(code)}/meta.json`,
+  ];
+  for (const url of [...new Set(urls)]) {
     try {
-      const url = new URL(`media-data/${encodeURIComponent(code)}/meta.json`, `${root}/`).href;
       const response = await fetch(url, { cache: "no-store" });
       if (!response.ok) continue;
       const data = await response.json();
@@ -1191,10 +1221,10 @@ async function fetchSavedMedia(code) {
   } catch {
     /* share payload missing or invalid */
   }
-  // Metadata can come from any layer; each media list picks the first
-  // non-empty source so local text edits don't hide published images.
+  // Metadata can come from any layer. Prefer published/remote media lists so
+  // phone QR scans don't get stuck on an empty local/share shell.
   let saved = emptyMedia(code);
-  for (const layer of [shared, published, remote, local]) {
+  for (const layer of [shared, local, remote, published]) {
     if (!layer) continue;
     saved = {
       ...saved,
@@ -1208,15 +1238,34 @@ async function fetchSavedMedia(code) {
       typeColor: layer.typeColor || saved.typeColor || DEFAULT_TYPE_COLOR,
     };
   }
-  const firstFilled = (key) => {
-    for (const layer of [local, remote, published, shared]) {
-      if (layer?.[key]?.length) return layer[key];
+  const mergeMediaList = (key) => {
+    const byId = new Map();
+    // published/remote first so QR phones pick filenames that exist in the repo
+    for (const layer of [published, remote, local, shared]) {
+      for (const item of layer?.[key] || []) {
+        if (!item || typeof item !== "object") continue;
+        const id = String(item.id || item.filename || item.name || "");
+        if (!id) continue;
+        const prev = byId.get(id);
+        if (!prev) {
+          byId.set(id, { ...item });
+          continue;
+        }
+        byId.set(id, {
+          ...prev,
+          ...item,
+          blob: item.blob || prev.blob || null,
+          url: item.url || prev.url || "",
+          dataUrl: item.dataUrl || prev.dataUrl || "",
+          filename: item.filename || prev.filename || "",
+        });
+      }
     }
-    return [];
+    return [...byId.values()];
   };
-  saved.texts = firstFilled("texts");
-  saved.voices = firstFilled("voices");
-  saved.files = firstFilled("files");
+  saved.texts = mergeMediaList("texts");
+  saved.voices = mergeMediaList("voices");
+  saved.files = mergeMediaList("files");
   return saved;
 }
 
@@ -1241,8 +1290,10 @@ function itemsFromSaved(saved) {
       kind: "file",
       id: file.id || itemId("f"),
       name: file.name || "Attachment",
+      filename: file.filename || "",
       type: file.type || "",
       src: file.url || file.dataUrl || (file.filename ? mediaSrc(saved.code, file.filename) : ""),
+      dataUrl: file.dataUrl || "",
       blob: file.blob || null,
     });
   });
@@ -1417,14 +1468,25 @@ function renderMemoryList() {
     } else if (item.kind === "voice") {
       appendVoicePlayer(row, item, memoryItems, memoryEditable);
     } else if (item.kind === "file") {
-      const href = item.src || (item.blob ? useObjectUrl(item.blob) : "#");
+      const storedName = item.filename || item.name || String(item.src || "").split("/").pop() || "";
+      const href = item.blob
+        ? useObjectUrl(item.blob)
+        : item.src || item.dataUrl || "#";
       const isImage = (item.type || "").startsWith("image/")
-        || /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(item.name || "");
+        || /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(storedName);
       if (isImage) {
         const image = document.createElement("img");
         image.className = "memory-file-preview";
         image.alt = memoryEditable ? "Attachment" : "";
-        image.src = href;
+        const fallbacks = item.blob
+          ? [href]
+          : [...new Set([href, ...mediaSrcFallbacks(currentMemoryCode, storedName)].filter((url) => url && url !== "#"))];
+        let attempt = 0;
+        image.src = fallbacks[0] || href;
+        image.addEventListener("error", () => {
+          attempt += 1;
+          if (attempt < fallbacks.length) image.src = fallbacks[attempt];
+        });
         row.appendChild(image);
       } else if (!memoryEditable) {
         const link = document.createElement("a");
@@ -1462,7 +1524,7 @@ async function openMemoryPage(code, editable, fromCommunity = false) {
   // just without the Edit / Back chrome.
   const previewOnly = !memoryEditable;
   memoryView.classList.toggle("is-community-view", previewOnly);
-  memoryView.classList.toggle("is-qr-scan", false);
+  memoryView.classList.toggle("is-qr-scan", Boolean(openedFromQr) && previewOnly);
   memoryView.classList.toggle("is-editable", memoryEditable);
   memoryView.classList.add("is-loading-media");
   const published = loadTickets().some((item) => item.code === code);
