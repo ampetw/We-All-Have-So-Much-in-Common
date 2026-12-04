@@ -3370,15 +3370,22 @@ async function saveEditorTicket() {
   } catch {
     /* catalog readback is best-effort */
   }
-  try {
-    const media = await fetchSavedMedia(code);
-    if (!media || media.code !== code) {
-      setScanStatus("Ticket media did not publish for QR scans. Save again.");
+  if (apiAvailable && storageAvailable) {
+    try {
+      const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`), { cache: "no-store" });
+      if (!response.ok) {
+        setScanStatus("Ticket media did not publish for QR scans. Save again.");
+        return false;
+      }
+      const media = await response.json();
+      if (!media || media.code !== code || String(media.place || "") !== place || String(media.passenger || "") !== passenger) {
+        setScanStatus("Ticket media did not publish for QR scans. Save again.");
+        return false;
+      }
+    } catch {
+      setScanStatus("Could not verify ticket media for QR scans. Save again.");
       return false;
     }
-  } catch {
-    setScanStatus("Could not verify ticket media for QR scans. Save again.");
-    return false;
   }
 
   await ensureShareForCode(code);
