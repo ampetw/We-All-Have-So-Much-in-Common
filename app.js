@@ -342,22 +342,32 @@ async function publishTickets(tickets) {
 
 function saveTickets(tickets) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
-  publishTickets(tickets);
+  return publishTickets(tickets);
 }
 
 async function syncTicketsCatalog() {
   const remote = await fetchRemoteTickets();
   const local = loadTickets();
+  const onPublic = /github\.io$/i.test(location.hostname);
+
+  // GitHub Pages should always show the shared published catalog.
+  if (onPublic) {
+    if (Array.isArray(remote) && remote.length) {
+      const published = remote.map((ticket, index) => normalizeTicket(ticket, index));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(published));
+      return published;
+    }
+    return local;
+  }
+
+  // Local testing site: keep local tickets, merge in anything from the shared file, then publish.
   if (!remote) {
     if (local.length) await publishTickets(local);
     return local;
   }
   const merged = mergeTicketLists(local, remote);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-  const remoteCodes = new Set(remote.map((ticket) => ticket.code));
-  const changed =
-    merged.length !== remote.length || merged.some((ticket) => !remoteCodes.has(ticket.code));
-  if (changed) await publishTickets(merged);
+  await publishTickets(merged);
   return merged;
 }
 
@@ -2854,7 +2864,7 @@ async function saveEditorTicket() {
   await cacheShareRecord(ticket, draftItems);
   if (existingIndex >= 0) tickets[existingIndex] = ticket;
   else tickets.push(ticket);
-  saveTickets(tickets);
+  await saveTickets(tickets);
   const savedIndex = tickets.findIndex((item) => item.code === code);
   communityPage = Math.floor(Math.max(0, savedIndex) / COMMUNITY_PAGE_SIZE);
   resetEditor();
@@ -2866,17 +2876,19 @@ form.addEventListener("submit", async (event) => {
   if (await saveEditorTicket()) location.hash = "#/community";
 });
 
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => {
+  route();
+});
 absorbTicketQuery();
-loadShareOrigin()
-  .then(() => syncTicketsCatalog())
-  .then(() => {
-    refreshEditorQr();
-    if (document.body.dataset.view === "community") renderCommunity();
-    if (document.body.dataset.view === "print") renderPrintGrid();
-    if (document.body.dataset.view === "email") {
-      const parsed = parseRoute();
-      if (parsed.code) renderEmailPage(parsed.code);
-    }
-  });
-route();
+(async () => {
+  await loadShareOrigin();
+  await syncTicketsCatalog();
+  await route();
+  refreshEditorQr();
+  if (document.body.dataset.view === "community") renderCommunity();
+  if (document.body.dataset.view === "print") renderPrintGrid();
+  if (document.body.dataset.view === "email") {
+    const parsed = parseRoute();
+    if (parsed.code) renderEmailPage(parsed.code);
+  }
+})();
