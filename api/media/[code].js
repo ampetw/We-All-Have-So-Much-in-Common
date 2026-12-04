@@ -1,46 +1,10 @@
-const { list, put, del } = require("@vercel/blob");
-
-function storageReady() {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
-}
+const { storageReady, emptyMedia, readMedia, writeMedia } = require("../lib/media-store");
 
 function safeCode(value) {
   const code = String(value || "")
     .trim()
     .toLowerCase();
   return /^[a-z0-9_-]{4,32}$/.test(code) ? code : "";
-}
-
-function emptyMedia(code) {
-  return {
-    code,
-    place: "",
-    passenger: "",
-    date: "",
-    memory: "",
-    ombreStart: "#e9ca30",
-    ombreEnd: "#e4451a",
-    typeColor: "#000000",
-    texts: [],
-    voices: [],
-    files: [],
-    savedAt: Date.now(),
-  };
-}
-
-async function readMeta(code) {
-  const { blobs } = await list({ prefix: `media/${code}/`, limit: 200 });
-  const metaBlob = blobs.find((blob) => blob.pathname === `media/${code}/meta.json`);
-  if (!metaBlob) return null;
-  const response = await fetch(metaBlob.url, { cache: "no-store" });
-  if (!response.ok) return null;
-  const data = await response.json();
-  return data && typeof data === "object" ? data : null;
-}
-
-async function clearMedia(code) {
-  const { blobs } = await list({ prefix: `media/${code}/`, limit: 200 });
-  await Promise.all(blobs.map((blob) => del(blob.url)));
 }
 
 function suffixFor(filename, type, kind) {
@@ -57,151 +21,6 @@ function suffixFor(filename, type, kind) {
   if ((type || "").includes("gif")) return ".gif";
   return ".jpg";
 }
-
-module.exports = async function handler(req, res) {
-  res.setHeader("Cache-Control", "no-store");
-
-  const code = safeCode(req.query.code);
-  if (!code) {
-    res.status(400).json({ error: "invalid code" });
-    return;
-  }
-
-  if (!storageReady()) {
-    res.status(503).json({
-      error:
-        "Media storage is not configured yet. Add a Vercel Blob store and BLOB_READ_WRITE_TOKEN.",
-    });
-    return;
-  }
-
-  try {
-    if (req.method === "GET") {
-      const saved = (await readMeta(code)) || emptyMedia(code);
-      res.status(200).json(saved);
-      return;
-    }
-
-    if (req.method !== "POST") {
-      res.status(405).json({ error: "Method not allowed" });
-      return;
-    }
-
-    let raw;
-    if (Buffer.isBuffer(req.body)) raw = req.body;
-    else if (typeof req.body === "string") raw = Buffer.from(req.body);
-    else {
-      const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
-      raw = Buffer.concat(chunks);
-    }
-    const contentType = String(req.headers["content-type"] || "");
-    const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
-    if (!boundaryMatch) {
-      res.status(400).json({ error: "expected multipart form data" });
-      return;
-    }
-    const boundary = boundaryMatch[1] || boundaryMatch[2];
-    const parts = parseMultipart(raw, boundary);
-    let meta = {};
-    try {
-      meta = JSON.parse(parts.fields.meta || "{}");
-    } catch {
-      res.status(400).json({ error: "invalid meta" });
-      return;
-    }
-
-    await clearMedia(code);
-
-    const texts = [];
-    for (const item of meta.texts || []) {
-      const body = String(item.body || "").trim();
-      if (!body) continue;
-      texts.push({ id: String(item.id || `t${texts.length + 1}`), body });
-    }
-
-    const voiceTitles = {};
-    for (const item of meta.voices || []) {
-      if (item && typeof item === "object") {
-        voiceTitles[String(item.id || "")] = String(item.title || "").trim().slice(0, 48);
-      }
-    }
-
-    const voices = [];
-    for (const [key, file] of Object.entries(parts.files)) {
-      if (!key.startsWith("voice-")) continue;
-      const itemId = key.slice(6);
-      const suffix = suffixFor(file.filename, file.type, "voice");
-      const stored = `voice-${itemId}${suffix}`;
-      const uploaded = await put(`media/${code}/${stored}`, file.data, {
-        access: "public",
-        addRandomSuffix: false,
-        allowOverwrite: true,
-        contentType: file.type || "audio/webm",
-        cacheControlMaxAge: 60,
-      });
-      voices.push({
-        id: itemId,
-        filename: stored,
-        type: file.type || "audio/webm",
-        title: voiceTitles[itemId] || "",
-        url: uploaded.url,
-      });
-    }
-
-    const files = [];
-    for (const [key, file] of Object.entries(parts.files)) {
-      if (!key.startsWith("file-")) continue;
-      const itemId = key.slice(5);
-      const safeName =
-        String(file.filename || "file")
-          .replace(/[^a-zA-Z0-9._-]+/g, "-")
-          .slice(0, 80) || "file";
-      const stored = `file-${itemId}-${safeName}`;
-      const uploaded = await put(`media/${code}/${stored}`, file.data, {
-        access: "public",
-        addRandomSuffix: false,
-        allowOverwrite: true,
-        contentType: file.type || "application/octet-stream",
-        cacheControlMaxAge: 60,
-      });
-      files.push({
-        id: itemId,
-        filename: stored,
-        name: file.filename || "attachment",
-        type: file.type || "application/octet-stream",
-        url: uploaded.url,
-      });
-    }
-
-    const saved = {
-      code,
-      place: String(meta.place || ""),
-      passenger: String(meta.passenger || ""),
-      date: String(meta.date || ""),
-      memory: String(meta.memory || ""),
-      ombreStart: String(meta.ombreStart || "#e9ca30"),
-      ombreEnd: String(meta.ombreEnd || "#e4451a"),
-      typeColor: String(meta.typeColor || "#000000"),
-      texts,
-      voices,
-      files,
-      savedAt: Date.now(),
-    };
-
-    await put(`media/${code}/meta.json`, JSON.stringify(saved), {
-      access: "public",
-      addRandomSuffix: false,
-      allowOverwrite: true,
-      contentType: "application/json",
-      cacheControlMaxAge: 60,
-    });
-
-    res.status(200).json(saved);
-  } catch (error) {
-    res.status(500).json({ error: error.message || "Media storage failed." });
-  }
-};
 
 function parseMultipart(buffer, boundary) {
   const fields = {};
@@ -241,6 +60,143 @@ function parseMultipart(buffer, boundary) {
   }
   return { fields, files };
 }
+
+module.exports = async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+
+  const code = safeCode(req.query.code);
+  if (!code) {
+    res.status(400).json({ error: "invalid code" });
+    return;
+  }
+
+  try {
+    if (req.method === "GET") {
+      if (!storageReady()) {
+        res.status(404).json({ error: "storage unavailable" });
+        return;
+      }
+      const saved = (await readMedia(code)) || emptyMedia(code);
+      res.status(200).json(saved);
+      return;
+    }
+
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method not allowed" });
+      return;
+    }
+
+    if (!storageReady()) {
+      res.status(503).json({
+        error:
+          "Media storage is not configured. Add GITHUB_TOKEN in Vercel (repo Contents permission), then redeploy.",
+      });
+      return;
+    }
+
+    let raw;
+    if (Buffer.isBuffer(req.body)) raw = req.body;
+    else if (typeof req.body === "string") raw = Buffer.from(req.body);
+    else {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      raw = Buffer.concat(chunks);
+    }
+    const contentType = String(req.headers["content-type"] || "");
+    const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+    if (!boundaryMatch) {
+      res.status(400).json({ error: "expected multipart form data" });
+      return;
+    }
+    const boundary = boundaryMatch[1] || boundaryMatch[2];
+    const parts = parseMultipart(raw, boundary);
+    let meta = {};
+    try {
+      meta = JSON.parse(parts.fields.meta || "{}");
+    } catch {
+      res.status(400).json({ error: "invalid meta" });
+      return;
+    }
+
+    const texts = [];
+    for (const item of meta.texts || []) {
+      const body = String(item.body || "").trim();
+      if (!body) continue;
+      texts.push({ id: String(item.id || `t${texts.length + 1}`), body });
+    }
+
+    const voiceTitles = {};
+    for (const item of meta.voices || []) {
+      if (item && typeof item === "object") {
+        voiceTitles[String(item.id || "")] = String(item.title || "").trim().slice(0, 48);
+      }
+    }
+
+    const uploads = [];
+    const voices = [];
+    for (const [key, file] of Object.entries(parts.files)) {
+      if (!key.startsWith("voice-")) continue;
+      const itemId = key.slice(6);
+      const suffix = suffixFor(file.filename, file.type, "voice");
+      const stored = `voice-${itemId}${suffix}`;
+      uploads.push({
+        kind: "voice",
+        filename: stored,
+        type: file.type || "audio/webm",
+        data: file.data,
+      });
+      voices.push({
+        id: itemId,
+        filename: stored,
+        type: file.type || "audio/webm",
+        title: voiceTitles[itemId] || "",
+      });
+    }
+
+    const files = [];
+    for (const [key, file] of Object.entries(parts.files)) {
+      if (!key.startsWith("file-")) continue;
+      const itemId = key.slice(5);
+      const safeName =
+        String(file.filename || "file")
+          .replace(/[^a-zA-Z0-9._-]+/g, "-")
+          .slice(0, 80) || "file";
+      const stored = `file-${itemId}-${safeName}`;
+      uploads.push({
+        kind: "file",
+        filename: stored,
+        type: file.type || "application/octet-stream",
+        data: file.data,
+      });
+      files.push({
+        id: itemId,
+        filename: stored,
+        name: file.filename || "attachment",
+        type: file.type || "application/octet-stream",
+      });
+    }
+
+    const saved = {
+      code,
+      place: String(meta.place || ""),
+      passenger: String(meta.passenger || ""),
+      date: String(meta.date || ""),
+      memory: String(meta.memory || ""),
+      ombreStart: String(meta.ombreStart || "#e9ca30"),
+      ombreEnd: String(meta.ombreEnd || "#e4451a"),
+      typeColor: String(meta.typeColor || "#000000"),
+      texts,
+      voices,
+      files,
+      savedAt: Date.now(),
+    };
+
+    const written = await writeMedia(code, saved, uploads);
+    res.status(200).json(written);
+  } catch (error) {
+    res.status(500).json({ error: error.message || "Media storage failed." });
+  }
+};
 
 module.exports.config = {
   api: {

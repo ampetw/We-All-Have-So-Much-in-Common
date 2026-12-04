@@ -857,9 +857,8 @@ async function hydrateTicketFromShare(code) {
 }
 
 function mediaSrc(code, filename) {
-  if (apiAvailable) {
-    return `${apiBase}/media/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
-  }
+  // Always load from the published media-data folder so images work on
+  // GitHub Pages and Vercel (the old /media/ API path does not exist there).
   return new URL(
     `media-data/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`,
     `${siteRoot()}/`
@@ -1047,8 +1046,8 @@ async function fetchSavedMedia(code) {
   } catch {
     /* share payload missing or invalid */
   }
-  // Metadata can come from any layer; list content prefers this-browser
-  // saves so edits survive closing the published site.
+  // Metadata can come from any layer; each media list picks the first
+  // non-empty source so local text edits don't hide published images.
   let saved = emptyMedia(code);
   for (const layer of [shared, published, remote, local]) {
     if (!layer) continue;
@@ -1064,12 +1063,15 @@ async function fetchSavedMedia(code) {
       typeColor: layer.typeColor || saved.typeColor || DEFAULT_TYPE_COLOR,
     };
   }
-  const listSource = local || remote || published || shared;
-  if (listSource) {
-    saved.texts = listSource.texts || [];
-    saved.voices = listSource.voices || [];
-    saved.files = listSource.files || [];
-  }
+  const firstFilled = (key) => {
+    for (const layer of [local, remote, published, shared]) {
+      if (layer?.[key]?.length) return layer[key];
+    }
+    return [];
+  };
+  saved.texts = firstFilled("texts");
+  saved.voices = firstFilled("voices");
+  saved.files = firstFilled("files");
   return saved;
 }
 
@@ -1480,13 +1482,16 @@ async function saveMemoryPage() {
   const voices = memoryItems.filter((item) => item.kind === "voice");
   const files = memoryItems.filter((item) => item.kind === "file");
   await ensureApi();
-  if (apiAvailable) {
+  if (apiAvailable && storageAvailable) {
     try {
       const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(currentMemoryCode)}`), {
         method: "POST",
         body: data,
       });
-      if (!response.ok) throw new Error("save failed");
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || "save failed");
+      }
       const saved = await response.json();
       memoryItems = itemsFromSaved(saved);
       try {
@@ -1498,14 +1503,18 @@ async function saveMemoryPage() {
       renderMemoryList();
       markSaved();
       return;
-    } catch {
-      /* store the extras in this browser instead */
+    } catch (error) {
+      setMemoryStatus(error?.message || "Could not save images to the live site.");
+      return;
     }
   }
   try {
     await storeMediaLocally(currentMemoryCode, ticket, texts, voices, files);
     await cacheShareRecord(ticket, memoryItems);
     markSaved();
+    if (apiAvailable && !storageAvailable) {
+      setMemoryStatus("Saved on this device only. Add GITHUB_TOKEN so phones can see images.");
+    }
   } catch {
     setMemoryStatus("Could not save the extras on this browser.");
   }
@@ -2692,7 +2701,7 @@ async function saveDraftMedia(code, ticket, force = false) {
   if (!texts.length && !voices.length && !files.length && !force) return true;
   await ensureApi();
   let apiOk = false;
-  if (apiAvailable) {
+  if (apiAvailable && storageAvailable) {
     try {
       apiOk = await postMediaToApi(code, ticket, texts, voices, files);
     } catch {
