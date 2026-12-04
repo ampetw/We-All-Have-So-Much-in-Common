@@ -58,9 +58,181 @@ let apiBase = "";
 let apiAvailable = false;
 let apiReady = null;
 
+const SHARE_STORE_KEY = "wahsmic-shares-v1";
+const SHARE_PARAM_MAX = 1600;
+
+function readShareStore() {
+  try {
+    return JSON.parse(localStorage.getItem(SHARE_STORE_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+function writeShareStore(store) {
+  try {
+    localStorage.setItem(SHARE_STORE_KEY, JSON.stringify(store));
+  } catch {
+    /* quota or private mode */
+  }
+}
+
+function bytesToBase64Url(bytes) {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlToBytes(value) {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = padded.length % 4 === 0 ? "" : "=".repeat(4 - (padded.length % 4));
+  const binary = atob(padded + pad);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function encodeSharePayload(record) {
+  const json = JSON.stringify(record);
+  const raw = new TextEncoder().encode(json);
+  let bytes = raw;
+  if (typeof CompressionStream === "function") {
+    try {
+      const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+      bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    } catch {
+      bytes = raw;
+    }
+  }
+  return bytesToBase64Url(bytes);
+}
+
+async function decodeSharePayload(encoded) {
+  if (!encoded) return null;
+  try {
+    const bytes = base64UrlToBytes(encoded);
+    let jsonBytes = bytes;
+    if (typeof DecompressionStream === "function") {
+      try {
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        jsonBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      } catch {
+        jsonBytes = bytes;
+      }
+    }
+    const json = new TextDecoder().decode(jsonBytes);
+    const data = JSON.parse(json);
+    return data && typeof data === "object" ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function blobToDataUrl(blob) {
+  if (!blob) return "";
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function buildShareRecord(ticket, items = []) {
+  const texts = items
+    .filter((item) => item.kind === "text" && String(item.body || "").trim())
+    .map((item) => ({ id: item.id, body: String(item.body || "").trim().slice(0, 500) }));
+  const files = [];
+  for (const item of items.filter((entry) => entry.kind === "file")) {
+    try {
+      const blob = item.blob || (item.src?.startsWith("data:") ? null : await fileBlob(item));
+      let dataUrl = "";
+      if (item.src?.startsWith("data:")) dataUrl = item.src;
+      else if (blob) dataUrl = await blobToDataUrl(blob);
+      if (!dataUrl || dataUrl.length > 120000) continue;
+      files.push({
+        id: item.id,
+        name: item.name || "image",
+        type: item.type || blob?.type || "image/jpeg",
+        dataUrl,
+      });
+    } catch {
+      /* skip files that cannot be inlined */
+    }
+  }
+  return {
+    code: ticket.code,
+    place: ticket.place || "",
+    passenger: ticket.passenger || "",
+    date: ticket.date || "",
+    memory: ticket.memory || "",
+    ombreStart: ticket.ombreStart || DEFAULT_OMBRE.start,
+    ombreEnd: ticket.ombreEnd || DEFAULT_OMBRE.end,
+    typeColor: ticket.typeColor || DEFAULT_TYPE_COLOR,
+    design: cleanDesign(ticket.design),
+    designMode: ticket.designMode === "symbol" ? "symbol" : "pattern",
+    texts,
+    files,
+    voices: [],
+  };
+}
+
+async function cacheShareRecord(ticket, items = []) {
+  if (!ticket?.code) return "";
+  let record = await buildShareRecord(ticket, items);
+  let encoded = await encodeSharePayload(record);
+  while (encoded.length > SHARE_PARAM_MAX && record.files.length) {
+    record = { ...record, files: record.files.slice(0, -1) };
+    encoded = await encodeSharePayload(record);
+  }
+  while (encoded.length > SHARE_PARAM_MAX && record.texts.length) {
+    const texts = record.texts.slice();
+    const last = texts[texts.length - 1];
+    if (last.body.length > 80) last.body = `${last.body.slice(0, Math.floor(last.body.length / 2))}…`;
+    else texts.pop();
+    record = { ...record, texts };
+    encoded = await encodeSharePayload(record);
+  }
+  if (encoded.length > SHARE_PARAM_MAX) {
+    record = {
+      ...record,
+      texts: [],
+      files: [],
+    };
+    encoded = await encodeSharePayload(record);
+  }
+  const store = readShareStore();
+  store[ticket.code] = { encoded, record };
+  writeShareStore(store);
+  try {
+    sessionStorage.setItem(`wahsmic-share-${ticket.code}`, encoded);
+  } catch {
+    /* ignore */
+  }
+  return encoded;
+}
+
+function rememberedShareEncoded(code) {
+  try {
+    const fromSession = sessionStorage.getItem(`wahsmic-share-${code}`);
+    if (fromSession) return fromSession;
+  } catch {
+    /* ignore */
+  }
+  return readShareStore()[code]?.encoded || "";
+}
+
 function ticketLink(code) {
   const root = (apiAvailable ? shareOrigin : siteRoot()).replace(/\/$/, "");
-  return `${root}/?m=${encodeURIComponent(code)}`;
+  let url = `${root}/?m=${encodeURIComponent(code)}`;
+  if (!apiAvailable) {
+    const share = rememberedShareEncoded(code);
+    if (share) url += `&s=${share}`;
+  }
+  return url;
 }
 
 let openedFromQr = false;
@@ -69,6 +241,14 @@ function absorbTicketQuery() {
   const params = new URLSearchParams(location.search);
   const code = params.get("m");
   if (!code) return;
+  const share = params.get("s");
+  if (share) {
+    try {
+      sessionStorage.setItem(`wahsmic-share-${code}`, share);
+    } catch {
+      /* ignore */
+    }
+  }
   openedFromQr = true;
   const edit = params.get("edit") === "1" ? "/edit" : "";
   let path = location.pathname.replace(/index\.html$/i, "");
@@ -332,7 +512,14 @@ function bindAddMedia() {
   });
 }
 
-function refreshEditorQr() {
+async function refreshEditorQr() {
+  if (!apiAvailable) {
+    try {
+      await cacheShareRecord(snapshotEditor(), draftItems);
+    } catch {
+      /* keep the previous share payload if caching fails */
+    }
+  }
   const url = ticketLink(editorCode);
   if (editorQr) editorQr.href = url;
   if (addMediaLink) addMediaLink.href = `#/m/${editorCode}/edit`;
@@ -513,6 +700,32 @@ async function storeMediaLocally(code, ticket, texts, voices, files) {
   });
 }
 
+async function readShareMedia(code) {
+  const encoded = rememberedShareEncoded(code);
+  if (!encoded) return null;
+  const cached = readShareStore()[code]?.record;
+  const record = cached || (await decodeSharePayload(encoded));
+  if (!record) return null;
+  if (!cached) {
+    const store = readShareStore();
+    store[code] = { encoded, record };
+    writeShareStore(store);
+  }
+  return {
+    ...emptyMedia(code),
+    ...record,
+    code,
+    texts: record.texts || [],
+    voices: record.voices || [],
+    files: (record.files || []).map((file) => ({
+      id: file.id,
+      name: file.name || "image",
+      type: file.type || "image/jpeg",
+      dataUrl: file.dataUrl || "",
+    })),
+  };
+}
+
 async function fetchSavedMedia(code) {
   await ensureApi();
   if (apiAvailable) {
@@ -528,6 +741,12 @@ async function fetchSavedMedia(code) {
     if (local) return local;
   } catch {
     /* nothing stored in this browser */
+  }
+  try {
+    const shared = await readShareMedia(code);
+    if (shared) return shared;
+  } catch {
+    /* share payload missing or invalid */
   }
   return emptyMedia(code);
 }
@@ -554,7 +773,7 @@ function itemsFromSaved(saved) {
       id: file.id || itemId("f"),
       name: file.name || "Attachment",
       type: file.type || "",
-      src: file.filename ? mediaSrc(saved.code, file.filename) : "",
+      src: file.dataUrl || (file.filename ? mediaSrc(saved.code, file.filename) : ""),
       blob: file.blob || null,
     });
   });
@@ -1700,13 +1919,27 @@ function fitPlaceNames(root = document) {
   root.querySelectorAll(".ticket-place input, p.ticket-place, .scan-place, .memory-header h1").forEach(fitPlaceText);
 }
 
-function paintTicketQrs(root) {
-  root.querySelectorAll(".ticket[data-code]").forEach((card) => {
+async function ensureShareForCode(code) {
+  if (!code || apiAvailable || rememberedShareEncoded(code)) return;
+  const ticket = findTicketByCode(code);
+  if (!ticket) return;
+  try {
+    const media = await fetchSavedMedia(code);
+    await cacheShareRecord(ticket, itemsFromSaved(media));
+  } catch {
+    await cacheShareRecord(ticket, []);
+  }
+}
+
+async function paintTicketQrs(root) {
+  const cards = [...root.querySelectorAll(".ticket[data-code]")];
+  for (const card of cards) {
     const holder = card.querySelector("[data-qr]");
     const code = card.dataset.code;
-    if (!holder || !code) return;
+    if (!holder || !code) continue;
+    await ensureShareForCode(code);
     paintQr(holder, ticketLink(code), card.style.getPropertyValue("--type-color").trim() || DEFAULT_TYPE_COLOR);
-  });
+  }
   requestAnimationFrame(() => fitPlaceNames(root));
 }
 
@@ -2459,6 +2692,7 @@ async function saveEditorTicket() {
     setScanStatus("Could not save the extras on this browser.");
     return false;
   }
+  await cacheShareRecord(ticket, draftItems);
   if (existingIndex >= 0) tickets[existingIndex] = ticket;
   else tickets.push(ticket);
   saveTickets(tickets);
