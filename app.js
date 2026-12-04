@@ -969,21 +969,43 @@ function appendVoicePlayer(row, item, items, editable) {
     title.textContent = label;
   }
   const audio = document.createElement("audio");
-  audio.src = item.src || (item.blob ? useObjectUrl(item.blob) : "");
+  audio.preload = "metadata";
+  audio.playsInline = true;
+  audio.setAttribute("playsinline", "");
+  audio.setAttribute("webkit-playsinline", "");
+  const src = item.src || (item.blob ? useObjectUrl(item.blob) : "");
+  if (src) {
+    const source = document.createElement("source");
+    source.src = src;
+    if (item.type) source.type = item.type;
+    audio.appendChild(source);
+    // Fallback without type hint for browsers that reject odd MIME labels.
+    audio.src = src;
+  }
   const wave = document.createElement("canvas");
   wave.className = "scan-wave";
   wave.width = 96;
   wave.height = 64;
   play.addEventListener("click", () => {
     if (audio.paused) {
-      audio.play();
-      play.classList.add("is-playing");
+      const start = audio.play();
+      if (start && typeof start.catch === "function") {
+        start
+          .then(() => play.classList.add("is-playing"))
+          .catch(() => play.classList.remove("is-playing"));
+      } else {
+        play.classList.add("is-playing");
+      }
     } else {
       audio.pause();
       play.classList.remove("is-playing");
     }
   });
   audio.addEventListener("ended", () => play.classList.remove("is-playing"));
+  audio.addEventListener("pause", () => {
+    if (audio.ended) return;
+    play.classList.remove("is-playing");
+  });
   drawWaveform(wave, item.blob || item.src);
   controls.append(play, wave, audio);
   row.append(title, controls);
@@ -1120,7 +1142,8 @@ async function startVoiceMemo() {
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   activeStream = stream;
-  const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+  // Prefer mp4/aac on iPhone Safari — webm/opus often will not play after scan.
+  const types = ["audio/mp4", "audio/aac", "audio/webm;codecs=opus", "audio/webm"];
   const mimeType = types.find((type) => MediaRecorder.isTypeSupported(type)) || "";
   const chunks = [];
   activeRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -2319,7 +2342,8 @@ async function startDraftVoice() {
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   draftStream = stream;
-  const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+  // Prefer mp4/aac on iPhone Safari — webm/opus often will not play after scan.
+  const types = ["audio/mp4", "audio/aac", "audio/webm;codecs=opus", "audio/webm"];
   const mimeType = types.find((type) => MediaRecorder.isTypeSupported(type)) || "";
   const chunks = [];
   draftRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
