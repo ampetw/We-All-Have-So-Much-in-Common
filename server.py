@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import mimetypes
 import os
@@ -328,27 +329,54 @@ class Handler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/email-ticket":
-            fields, files = parse_multipart(self.headers, body)
-            to_addr = valid_email((fields.get("email") or b"").decode("utf-8", errors="ignore"))
+            content_type = (self.headers.get("Content-Type") or "").lower()
+            to_addr = ""
+            place = ""
+            passenger = ""
+            payload = b""
+            safe_name = "ticket-4x6.jpg"
+
+            if "application/json" in content_type:
+                try:
+                    data = json.loads(body.decode("utf-8") if body else "{}")
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    self.send_json({"error": "Invalid email request."}, 400)
+                    return
+                to_addr = valid_email(str(data.get("email") or ""))
+                place = str(data.get("place") or "").strip()
+                passenger = str(data.get("passenger") or "").strip()
+                filename = str(data.get("filename") or "ticket-4x6.jpg")
+                raw_b64 = str(data.get("imageBase64") or "")
+                if raw_b64.startswith("data:"):
+                    raw_b64 = raw_b64.split(",", 1)[-1]
+                try:
+                    payload = base64.b64decode(raw_b64, validate=False)
+                except Exception:  # noqa: BLE001
+                    payload = b""
+                safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "-", Path(filename).name)[:80] or "ticket-4x6.jpg"
+            else:
+                fields, files = parse_multipart(self.headers, body)
+                to_addr = valid_email((fields.get("email") or b"").decode("utf-8", errors="ignore"))
+                uploads = files.get("image") or []
+                if uploads:
+                    filename, ctype, payload = uploads[0]
+                    if "jpeg" not in (ctype or "") and "jpg" not in (ctype or "") and not str(filename).lower().endswith((".jpg", ".jpeg")):
+                        if not payload.startswith(b"\xff\xd8"):
+                            self.send_json({"error": "Ticket image must be a JPEG."}, 400)
+                            return
+                    safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "-", Path(filename).name)[:80] or "ticket-4x6.jpg"
+                place = (fields.get("place") or b"").decode("utf-8", errors="ignore").strip()
+                passenger = (fields.get("passenger") or b"").decode("utf-8", errors="ignore").strip()
+
             if not to_addr:
                 self.send_json({"error": "Enter a valid email address."}, 400)
                 return
-            uploads = files.get("image") or []
-            if not uploads:
-                self.send_json({"error": "Missing ticket image."}, 400)
-                return
-            filename, ctype, payload = uploads[0]
             if not payload:
                 self.send_json({"error": "Missing ticket image."}, 400)
                 return
-            if "jpeg" not in (ctype or "") and "jpg" not in (ctype or "") and not str(filename).lower().endswith((".jpg", ".jpeg")):
-                # still accept browser jpeg blobs that omit a precise type
-                if not payload.startswith(b"\xff\xd8"):
-                    self.send_json({"error": "Ticket image must be a JPEG."}, 400)
-                    return
-            place = (fields.get("place") or b"").decode("utf-8", errors="ignore").strip()
-            passenger = (fields.get("passenger") or b"").decode("utf-8", errors="ignore").strip()
-            safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "-", Path(filename).name)[:80] or "ticket-4x6.jpg"
+            if not payload.startswith(b"\xff\xd8"):
+                self.send_json({"error": "Ticket image must be a JPEG."}, 400)
+                return
             if not safe_name.lower().endswith((".jpg", ".jpeg")):
                 safe_name += ".jpg"
             try:

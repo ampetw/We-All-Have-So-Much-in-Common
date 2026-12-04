@@ -1911,46 +1911,37 @@ async function renderEmailPage(code) {
   requestAnimationFrame(() => fitPlaceNames(preview));
 }
 
+async function blobToBase64(blob) {
+  const buffer = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
 async function deliverTicketByEmail(email, ticket, blob) {
   const filename = `${(ticket.place || "ticket").toLowerCase().replace(/\s+/g, "-")}-4x6.jpg`;
-  await ensureApi(true);
-  if (apiAvailable) {
-    const data = new FormData();
-    data.append("email", email);
-    data.append("code", ticket.code);
-    data.append("place", ticket.place || "");
-    data.append("passenger", ticket.passenger || "");
-    data.append("image", blob, filename);
-    const response = await fetch(await apiUrl("/api/email-ticket"), { method: "POST", body: data });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(payload.error || "Could not send the email.");
-    }
-    return `Sent to ${email}.`;
+  const imageBase64 = await blobToBase64(blob);
+  const response = await fetch("/api/email-ticket", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email,
+      code: ticket.code || "",
+      place: ticket.place || "",
+      passenger: ticket.passenger || "",
+      filename,
+      imageBase64,
+    }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.error || "Could not send the email.");
   }
-
-  // Published GitHub Pages has no mail API — share or download the 4x6 JPEG.
-  const file = new File([blob], filename, { type: "image/jpeg" });
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({
-        files: [file],
-        title: `Ticket: ${ticket.place || "Memory"}`,
-        text: `Send this 4x6 ticket to ${email}`,
-      });
-      return `Shared the 4x6 ticket. Send it to ${email}.`;
-    } catch (error) {
-      if (error?.name === "AbortError") return "Send canceled.";
-    }
-  }
-
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
-  return `Downloaded the 4x6 JPEG. Attach it in an email to ${email}.`;
+  return `Sent to ${email}.`;
 }
 
 function bindEmail() {

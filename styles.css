@@ -518,8 +518,8 @@ p.scan-voice-label {
   cursor: pointer;
 }
 
-/* Community "view ticket" (not QR scan) */
-.view-memory:not(.is-editable):not(.is-qr-scan) {
+/* Community view + QR scan share the same cream preview style */
+.view-memory:not(.is-editable) {
   background: var(--cream);
   background-image: none;
   height: 100dvh;
@@ -530,101 +530,54 @@ p.scan-voice-label {
   padding: 0.5in;
 }
 
-.view-memory:not(.is-editable):not(.is-qr-scan) .memory-card {
+.view-memory:not(.is-editable) .memory-card {
   flex: 1;
   min-height: 0;
   width: 100%;
   max-width: none;
+  margin: 0;
   border: none;
   padding: 12px 0 0;
   overflow: auto;
   background: transparent;
 }
 
-.view-memory:not(.is-editable):not(.is-qr-scan) .memory-list {
+.view-memory:not(.is-editable) .memory-list {
   max-width: none;
 }
 
-.view-memory:not(.is-editable):not(.is-qr-scan) .memory-preview-back,
-.view-memory:not(.is-editable):not(.is-qr-scan) .memory-edit-ticket {
+.view-memory:not(.is-editable) .memory-preview-back,
+.view-memory:not(.is-editable) .memory-edit-ticket {
   font-size: 56px;
 }
 
-.view-memory:not(.is-editable):not(.is-qr-scan) .memory-card .memory-header h1 {
+.view-memory:not(.is-editable) .memory-card .memory-header h1 {
   font-size: clamp(56px, 10cqi, 104px);
+  text-align: left;
 }
 
-.view-memory:not(.is-editable):not(.is-qr-scan) .scan-field span {
+.view-memory:not(.is-editable) .scan-field span {
   font-size: 28px;
 }
 
-.view-memory:not(.is-editable):not(.is-qr-scan) .scan-field p,
-.view-memory:not(.is-editable):not(.is-qr-scan) .memory-item-text,
-.view-memory:not(.is-editable):not(.is-qr-scan) .scan-voice-label,
-.view-memory:not(.is-editable):not(.is-qr-scan) .memory-file-link,
-.view-memory:not(.is-editable):not(.is-qr-scan) .memory-empty {
+.view-memory:not(.is-editable) .scan-field p,
+.view-memory:not(.is-editable) .memory-item-text,
+.view-memory:not(.is-editable) .scan-voice-label,
+.view-memory:not(.is-editable) .memory-file-link,
+.view-memory:not(.is-editable) .memory-empty {
   font-size: 34px;
-}
-
-/* Phone QR scan landing page */
-.view-memory.is-qr-scan {
-  min-height: 100dvh;
-  height: auto;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  padding: clamp(20px, 5vw, 48px);
-  background-image: linear-gradient(
-    90deg,
-    var(--ombre-start) 0%,
-    color-mix(in srgb, var(--ombre-start) 42%, var(--ombre-end)) 48%,
-    var(--ombre-end) 100%
-  );
-}
-
-.view-memory.is-qr-scan .memory-card {
-  flex: 1;
-  width: 100%;
-  max-width: 560px;
-  margin: 0 auto;
-  border: 1.5px solid var(--black);
-  padding: clamp(18px, 4vw, 28px) clamp(16px, 3.5vw, 22px) clamp(22px, 4vw, 32px);
-  overflow: visible;
-  background: transparent;
-}
-
-.view-memory.is-qr-scan .memory-header {
-  margin: 0 0 clamp(16px, 3vw, 26px);
-}
-
-.view-memory.is-qr-scan .memory-header h1 {
-  font-size: clamp(32px, 10vw, 60px);
-  text-align: center;
-}
-
-.view-memory.is-qr-scan .scan-meta {
-  margin: clamp(36px, 5vw, 56px) 0 clamp(16px, 3vw, 26px);
-  gap: 12px clamp(12px, 3vw, 20px);
-}
-
-.view-memory.is-qr-scan .scan-field span {
-  font-size: clamp(12px, 3.2vw, 13px);
-}
-
-.view-memory.is-qr-scan .scan-field p,
-.view-memory.is-qr-scan .memory-item-text,
-.view-memory.is-qr-scan .scan-voice-label,
-.view-memory.is-qr-scan .memory-file-link,
-.view-memory.is-qr-scan .memory-empty {
-  font-size: clamp(15px, 4.2vw, 18px);
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.view-memory.is-qr-scan .memory-list {
-  max-width: none;
-  gap: clamp(18px, 4vw, 32px);
+.view-memory:not(.is-editable) .scan-meta {
+  margin-top: clamp(36px, 5vw, 56px);
+}
+
+.view-memory.is-qr-scan {
+  height: auto;
+  min-height: 100dvh;
+  overflow: auto;
 }
 
 .view-memory.is-qr-scan .memory-file-preview {
@@ -2108,52 +2061,47 @@ a.ticket-qr {
   }
 }
 
-/* Phone / QR scan */
+/* Phone preview (community view + QR scan) */
 @media (max-width: 720px) {
-  .view-memory.is-qr-scan {
+  .view-memory:not(.is-editable) {
     padding:
       max(16px, env(safe-area-inset-top))
       max(16px, env(safe-area-inset-right))
       max(20px, env(safe-area-inset-bottom))
       max(16px, env(safe-area-inset-left));
-    background-image: linear-gradient(
-      180deg,
-      var(--ombre-start) 0%,
-      color-mix(in srgb, var(--ombre-start) 42%, var(--ombre-end)) 48%,
-      var(--ombre-end) 100%
-    );
+    background: var(--cream);
+    background-image: none;
   }
 
-  .view-memory.is-qr-scan .memory-card {
-    max-width: none;
-    padding: 18px 16px 24px;
+  .view-memory:not(.is-editable) .memory-card {
+    padding: 12px 0 0;
   }
 
-  .view-memory.is-qr-scan .memory-header h1 {
-    font-size: clamp(28px, 11vw, 44px);
+  .view-memory:not(.is-editable) .memory-card .memory-header h1 {
+    font-size: clamp(36px, 11vw, 56px);
   }
 
-  .view-memory.is-qr-scan .scan-meta {
+  .view-memory:not(.is-editable) .scan-meta {
     grid-template-columns: 1fr;
     gap: 14px;
     margin: 32px 0 20px;
   }
 
-  .view-memory.is-qr-scan .scan-field span {
-    font-size: 12px;
+  .view-memory:not(.is-editable) .scan-field span {
+    font-size: 18px;
     margin-bottom: 6px;
   }
 
-  .view-memory.is-qr-scan .scan-field p,
-  .view-memory.is-qr-scan .memory-item-text,
-  .view-memory.is-qr-scan .scan-voice-label,
-  .view-memory.is-qr-scan .memory-file-link,
-  .view-memory.is-qr-scan .memory-empty {
-    font-size: clamp(15px, 4.6vw, 17px);
+  .view-memory:not(.is-editable) .scan-field p,
+  .view-memory:not(.is-editable) .memory-item-text,
+  .view-memory:not(.is-editable) .scan-voice-label,
+  .view-memory:not(.is-editable) .memory-file-link,
+  .view-memory:not(.is-editable) .memory-empty {
+    font-size: clamp(18px, 4.6vw, 22px);
     line-height: 1.35;
   }
 
-  .view-memory.is-qr-scan .memory-list {
+  .view-memory:not(.is-editable) .memory-list {
     gap: 22px;
   }
 
@@ -2169,71 +2117,43 @@ a.ticket-qr {
 
 /* iPhone */
 @media (max-width: 480px) {
-  .view-memory:not(.is-editable):not(.is-qr-scan) {
-    padding:
-      max(20px, env(safe-area-inset-top))
-      max(16px, env(safe-area-inset-right))
-      max(20px, env(safe-area-inset-bottom))
-      max(16px, env(safe-area-inset-left));
-    background: var(--cream);
-    background-image: none;
-  }
-
-  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-preview-back,
-  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-edit-ticket {
-    font-size: 36px;
-  }
-
-  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-card .memory-header h1 {
-    font-size: clamp(36px, 12vw, 56px);
-  }
-
-  .view-memory:not(.is-editable):not(.is-qr-scan) .scan-field span {
-    font-size: 18px;
-  }
-
-  .view-memory:not(.is-editable):not(.is-qr-scan) .scan-field p,
-  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-item-text,
-  .view-memory:not(.is-editable):not(.is-qr-scan) .scan-voice-label,
-  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-file-link,
-  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-empty {
-    font-size: 20px;
-  }
-
-  .view-memory.is-qr-scan {
+  .view-memory:not(.is-editable) {
     padding:
       max(14px, env(safe-area-inset-top))
       max(14px, env(safe-area-inset-right))
       max(18px, env(safe-area-inset-bottom))
       max(14px, env(safe-area-inset-left));
+    background: var(--cream);
+    background-image: none;
   }
 
-  .view-memory.is-qr-scan .memory-card {
-    padding: 16px 14px 20px;
+  .view-memory:not(.is-editable) .memory-preview-back,
+  .view-memory:not(.is-editable) .memory-edit-ticket {
+    font-size: 36px;
   }
 
-  .view-memory.is-qr-scan .memory-header {
-    margin-bottom: 14px;
+  .view-memory:not(.is-editable) .memory-card .memory-header h1 {
+    font-size: clamp(32px, 12vw, 48px);
   }
 
-  .view-memory.is-qr-scan .memory-header h1 {
-    font-size: clamp(26px, 12vw, 36px);
+  .view-memory:not(.is-editable) .scan-field span {
+    font-size: 16px;
   }
 
-  .view-memory.is-qr-scan .scan-meta {
+  .view-memory:not(.is-editable) .scan-field p,
+  .view-memory:not(.is-editable) .memory-item-text,
+  .view-memory:not(.is-editable) .scan-voice-label,
+  .view-memory:not(.is-editable) .memory-file-link,
+  .view-memory:not(.is-editable) .memory-empty {
+    font-size: 18px;
+  }
+
+  .view-memory:not(.is-editable) .scan-meta {
     margin: 28px 0 16px;
     gap: 12px;
   }
 
-  .view-memory.is-qr-scan .scan-field p,
-  .view-memory.is-qr-scan .memory-item-text,
-  .view-memory.is-qr-scan .scan-voice-label,
-  .view-memory.is-qr-scan .memory-file-link,
-  .view-memory.is-qr-scan .memory-empty {
-    font-size: 15px;
-  }
-
-  .view-memory.is-qr-scan .memory-list {
+  .view-memory:not(.is-editable) .memory-list {
     gap: 18px;
   }
 
@@ -2304,36 +2224,27 @@ a.ticket-qr {
     flex-direction: row;
   }
 
-  .view-memory.is-qr-scan {
+  .view-memory:not(.is-editable) {
     padding:
       max(12px, env(safe-area-inset-top))
       max(18px, env(safe-area-inset-right))
       max(12px, env(safe-area-inset-bottom))
       max(18px, env(safe-area-inset-left));
-    background-image: linear-gradient(
-      90deg,
-      var(--ombre-start) 0%,
-      color-mix(in srgb, var(--ombre-start) 42%, var(--ombre-end)) 48%,
-      var(--ombre-end) 100%
-    );
+    background: var(--cream);
+    background-image: none;
   }
 
-  .view-memory.is-qr-scan .memory-card {
-    max-width: 720px;
-    padding: 14px 18px 18px;
+  .view-memory:not(.is-editable) .memory-card .memory-header h1 {
+    font-size: clamp(28px, 5vw, 40px);
   }
 
-  .view-memory.is-qr-scan .memory-header h1 {
-    font-size: clamp(24px, 5vw, 34px);
-  }
-
-  .view-memory.is-qr-scan .scan-meta {
+  .view-memory:not(.is-editable) .scan-meta {
     grid-template-columns: 1fr 1fr;
     gap: 10px 24px;
     margin: 24px 0 14px;
   }
 
-  .view-memory.is-qr-scan .memory-list {
+  .view-memory:not(.is-editable) .memory-list {
     gap: 14px;
   }
 
