@@ -219,28 +219,10 @@ function publicTicketOrigin() {
   return PUBLIC_SITE.replace(/\/$/, "");
 }
 
-function ticketFieldsFrom(ticket) {
-  return {
-    place: String(ticket?.place || "").trim().slice(0, 24),
-    passenger: String(ticket?.passenger || "").trim().slice(0, 24),
-    date: String(ticket?.date || "").trim().slice(0, 12),
-  };
-}
-
-function ticketLink(code, ticketHint) {
-  // QR opens the live site with plain place/date/name params so an iPhone scan
-  // can show the ticket even before server storage catches up.
+function ticketLink(code) {
+  // Short scannable QR — ticket fields load from the saved catalog after scan.
   const root = publicTicketOrigin();
-  const ticket = ticketHint || findTicketByCode(code) || readShareStore()[code]?.record || {};
-  const fields = ticketFieldsFrom(ticket);
-  const params = new URLSearchParams();
-  params.set("m", code);
-  if (fields.place) params.set("p", fields.place);
-  if (fields.passenger) params.set("n", fields.passenger);
-  if (fields.date) params.set("d", fields.date);
-  const encoded = rememberedShareEncoded(code);
-  if (encoded) params.set("s", encoded);
-  return `${root}/?${params.toString()}`;
+  return `${root}/?m=${encodeURIComponent(code)}`;
 }
 
 let openedFromQr = false;
@@ -467,9 +449,18 @@ async function publishTickets(tickets) {
 
 async function saveTickets(tickets) {
   const normalized = tickets.map((ticket, index) => normalizeTicket(ticket, index));
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-  await writeTicketsBackup(normalized);
-  const published = await publishTickets(normalized);
+  // Merge with the latest server catalog before writing so one browser
+  // doesn't wipe tickets saved from another device.
+  let toSave = normalized;
+  try {
+    const remote = await fetchRemoteTickets();
+    if (Array.isArray(remote)) toSave = mergeTicketLists(normalized, remote);
+  } catch {
+    /* keep the local list */
+  }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+  await writeTicketsBackup(toSave);
+  const published = await publishTickets(toSave);
   return published;
 }
 
@@ -477,19 +468,17 @@ async function syncTicketsCatalog() {
   const remote = await fetchRemoteTickets();
   const local = mergeTicketLists(loadTickets(), await readTicketsBackup());
 
-  // Merge published catalog with tickets saved in this browser so the
-  // live site keeps edits after the tab is closed.
+  // Read-only merge on load. Publishing here used to overwrite newly saved
+  // tickets when a phone opened the site before the catalog caught up.
   if (Array.isArray(remote)) {
     const merged = mergeTicketLists(local, remote);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
     await writeTicketsBackup(merged);
-    if (storageAvailable) await publishTickets(merged);
     return merged;
   }
 
   localStorage.setItem(STORAGE_KEY, JSON.stringify(local));
   await writeTicketsBackup(local);
-  if (local.length && storageAvailable) await publishTickets(local);
   return local;
 }
 
@@ -567,12 +556,10 @@ function tintQr(holder, color) {
   ctx.putImageData(out, 0, 0);
 }
 
-function paintQr(holder, url, color) {
-  if (!holder || typeof QRCode === "undefined") return;
-  const cached = qrPixels.get(holder);
-  if (!cached || cached.url !== url) {
-    holder.innerHTML = "";
-    const mount = document.createElement("div");
+function buildQrCanvas(url) {
+  if (typeof QRCode === "undefined" || !url) return null;
+  const mount = document.createElement("div");
+  try {
     new QRCode(mount, {
       text: url,
       width: 200,
@@ -581,7 +568,28 @@ function paintQr(holder, url, color) {
       colorLight: "#ffffff",
       correctLevel: QRCode.CorrectLevel.M,
     });
-    const source = mount.querySelector("canvas");
+  } catch {
+    return null;
+  }
+  return mount.querySelector("canvas");
+}
+
+function paintQr(holder, url, color) {
+  if (!holder || typeof QRCode === "undefined") return;
+  const cached = qrPixels.get(holder);
+  if (!cached || cached.url !== url) {
+    holder.innerHTML = "";
+    let source = buildQrCanvas(url);
+    let usedUrl = url;
+    if (!source) {
+      // Fall back to a shorter code-only link if the full URL won't encode.
+      const codeMatch = String(url || "").match(/[?&]m=([^&]+)/);
+      const code = codeMatch ? decodeURIComponent(codeMatch[1]) : "";
+      if (code) {
+        usedUrl = `${publicTicketOrigin()}/?m=${encodeURIComponent(code)}`;
+        source = buildQrCanvas(usedUrl);
+      }
+    }
     if (!source) return;
     const canvas = document.createElement("canvas");
     canvas.width = source.width;
@@ -589,7 +597,7 @@ function paintQr(holder, url, color) {
     const ctx = canvas.getContext("2d");
     ctx.drawImage(source, 0, 0);
     qrPixels.set(holder, {
-      url,
+      url: usedUrl,
       canvas,
       pixels: ctx.getImageData(0, 0, canvas.width, canvas.height),
     });
@@ -724,13 +732,12 @@ function bindAddMedia() {
 }
 
 async function refreshEditorQr() {
-  const snapshot = snapshotEditor();
   try {
-    await cacheShareRecord(snapshot, draftItems);
+    await cacheShareRecord(snapshotEditor(), draftItems);
   } catch {
     /* keep the previous share payload if caching fails */
   }
-  const url = ticketLink(editorCode, snapshot);
+  const url = ticketLink(editorCode);
   if (editorQr) editorQr.href = url;
   if (addMediaLink) addMediaLink.href = `#/m/${editorCode}/edit`;
   if (editorQr) editorQr.dataset.url = url;
@@ -2370,14 +2377,8 @@ async function paintTicketQrs(root) {
     const code = card.dataset.code;
     if (!holder || !code) continue;
     await ensureShareForCode(code);
-    const ticket = findTicketByCode(code) || readShareStore()[code]?.record || { code };
-    // Clear any cached QR so the share payload is included for new tickets.
     qrPixels.delete(holder);
-    paintQr(
-      holder,
-      ticketLink(code, ticket),
-      card.style.getPropertyValue("--type-color").trim() || DEFAULT_TYPE_COLOR
-    );
+    paintQr(holder, ticketLink(code), card.style.getPropertyValue("--type-color").trim() || DEFAULT_TYPE_COLOR);
   }
   requestAnimationFrame(() => fitPlaceNames(root));
 }
@@ -3147,14 +3148,18 @@ async function saveEditorTicket() {
     return false;
   }
   await cacheShareRecord(saved, draftItems);
+  if (!published) {
+    setScanStatus(
+      storageAvailable
+        ? "Saved here, but not to the live site. Check GITHUB_TOKEN, then save again."
+        : "Saved on this device only. Add GITHUB_TOKEN on Vercel so phones can load it."
+    );
+    return false;
+  }
   const ranked = communityTickets();
   const savedIndex = ranked.findIndex((item) => item.code === code);
   communityPage = Math.floor(Math.max(0, savedIndex) / COMMUNITY_PAGE_SIZE);
-  if (!published && storageAvailable) {
-    setScanStatus("Saved on this device, but not to the live site yet. Check GITHUB_TOKEN.");
-  } else {
-    setScanStatus("");
-  }
+  setScanStatus("");
   resetEditor();
   return true;
 }
