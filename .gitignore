@@ -1,2 +1,3 @@
 media-data/outbox/
 .DS_Store
+node_modules/

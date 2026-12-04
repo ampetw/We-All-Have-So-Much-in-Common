@@ -289,7 +289,12 @@ function normalizeTicket(ticket, index) {
     code: ticket.code || makeCode(),
     design: cleanDesign(ticket.design),
     designMode: ticket.designMode === "symbol" ? "symbol" : "pattern",
+    updatedAt: Number(ticket.updatedAt) || 0,
   };
+}
+
+function ticketFreshness(ticket) {
+  return Number(ticket?.updatedAt) || Number(ticket?.id) || 0;
 }
 
 function mergeTicketLists(local, remote) {
@@ -298,7 +303,9 @@ function mergeTicketLists(local, remote) {
     const normalized = normalizeTicket(ticket, index);
     if (!normalized.code) return;
     const prev = byCode.get(normalized.code);
-    if (!prev || (normalized.id || 0) >= (prev.id || 0)) byCode.set(normalized.code, normalized);
+    if (!prev || ticketFreshness(normalized) >= ticketFreshness(prev)) {
+      byCode.set(normalized.code, normalized);
+    }
   });
   return [...byCode.values()].sort((a, b) => (a.id || 0) - (b.id || 0));
 }
@@ -352,22 +359,9 @@ async function syncTicketsCatalog() {
   const local = loadTickets();
 
   // Merge published catalog with tickets saved in this browser so the
-  // GitHub Pages site keeps working without the local Python API.
+  // live site keeps edits after the tab is closed.
   if (Array.isArray(remote)) {
-    const byCode = new Map();
-    remote.forEach((ticket, index) => {
-      const normalized = normalizeTicket(ticket, index);
-      if (normalized.code) byCode.set(normalized.code, normalized);
-    });
-    local.forEach((ticket) => {
-      const normalized = normalizeTicket(ticket);
-      if (!normalized.code) return;
-      const previous = byCode.get(normalized.code);
-      if (!previous || (normalized.id || 0) >= (previous.id || 0)) {
-        byCode.set(normalized.code, normalized);
-      }
-    });
-    const merged = [...byCode.values()].sort((a, b) => (a.id || 0) - (b.id || 0));
+    const merged = mergeTicketLists(local, remote);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
     if (apiAvailable) await publishTickets(merged);
     return merged;
@@ -375,6 +369,22 @@ async function syncTicketsCatalog() {
 
   if (local.length && apiAvailable) await publishTickets(local);
   return local;
+}
+
+function persistTicketUpdate(code, fields) {
+  if (!code) return false;
+  const tickets = loadTickets();
+  const index = tickets.findIndex((ticket) => ticket.code === code || ticket.id === editingId);
+  if (index < 0) return false;
+  tickets[index] = normalizeTicket({
+    ...tickets[index],
+    ...fields,
+    code: tickets[index].code || code,
+    updatedAt: Date.now(),
+  });
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
+  publishTickets(tickets);
+  return true;
 }
 
 function escapeHtml(value) {
@@ -486,7 +496,12 @@ const EDITOR_DRAFT_KEY = "wahsmic-editor-draft-v1";
 
 function clearEditorDraftStore() {
   try {
-    sessionStorage.removeItem(EDITOR_DRAFT_KEY);
+    localStorage.removeItem(EDITOR_DRAFT_KEY);
+  } catch {
+    /* private mode */
+  }
+  try {
+    if (editorCode) localStorage.removeItem(`wahsmic-draft-${editorCode}`);
   } catch {
     /* private mode */
   }
@@ -504,7 +519,7 @@ function editorHasDraft() {
 
 function stashEditorDraft() {
   try {
-    sessionStorage.setItem(
+    localStorage.setItem(
       EDITOR_DRAFT_KEY,
       JSON.stringify({
         editingId,
@@ -517,6 +532,13 @@ function stashEditorDraft() {
   } catch {
     /* private mode */
   }
+  try {
+    if (editorCode) {
+      localStorage.setItem(`wahsmic-draft-${editorCode}`, JSON.stringify(snapshotEditor()));
+    }
+  } catch {
+    /* private mode */
+  }
   window.clearTimeout(draftSaveTimer);
   if (draftItems.length) saveDraftMedia(editorCode, snapshotEditor(), true);
 }
@@ -524,7 +546,7 @@ function stashEditorDraft() {
 async function restoreEditorDraft() {
   let data = null;
   try {
-    data = JSON.parse(sessionStorage.getItem(EDITOR_DRAFT_KEY) || "null");
+    data = JSON.parse(localStorage.getItem(EDITOR_DRAFT_KEY) || "null");
   } catch {
     return false;
   }
@@ -572,7 +594,11 @@ async function restoreEditorDraft() {
 function bindAddMedia() {
   if (!addMediaLink) return;
   addMediaLink.addEventListener("click", () => {
-    sessionStorage.setItem(`wahsmic-draft-${editorCode}`, JSON.stringify(snapshotEditor()));
+    try {
+      localStorage.setItem(`wahsmic-draft-${editorCode}`, JSON.stringify(snapshotEditor()));
+    } catch {
+      /* private mode */
+    }
   });
 }
 
@@ -656,7 +682,7 @@ function findTicketByCode(code) {
   const saved = loadTickets().find((ticket) => ticket.code === code);
   if (saved) return saved;
   try {
-    const draft = sessionStorage.getItem(`wahsmic-draft-${code}`);
+    const draft = localStorage.getItem(`wahsmic-draft-${code}`);
     return draft ? JSON.parse(draft) : null;
   } catch {
     return null;
@@ -777,6 +803,7 @@ async function storeMediaLocally(code, ticket, texts, voices, files) {
     texts: texts.map((item) => ({ id: item.id, body: String(item.body || "").trim() })),
     voices: voiceRecords,
     files: fileRecords,
+    savedAt: Date.now(),
   });
 }
 
@@ -826,32 +853,55 @@ function mergeMediaRecords(base, extra) {
 
 async function fetchSavedMedia(code) {
   await ensureApi();
-  let saved = emptyMedia(code);
+  let published = null;
+  let remote = null;
+  let local = null;
+  let shared = null;
+  try {
+    published = await fetchStaticMedia(code);
+  } catch {
+    /* published media-data folder missing on this host */
+  }
   if (apiAvailable) {
     try {
       const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`));
-      if (response.ok) saved = mergeMediaRecords(await response.json(), saved);
+      if (response.ok) remote = await response.json();
     } catch {
       /* use the copy saved in this browser */
     }
   }
   try {
-    const published = await fetchStaticMedia(code);
-    if (published) saved = mergeMediaRecords(saved, published);
-  } catch {
-    /* published media-data folder missing on this host */
-  }
-  try {
-    const local = await readLocalMedia(code);
-    if (local) saved = mergeMediaRecords(saved, local);
+    local = await readLocalMedia(code);
   } catch {
     /* nothing stored in this browser */
   }
   try {
-    const shared = await readShareMedia(code);
-    if (shared) saved = mergeMediaRecords(saved, shared);
+    shared = await readShareMedia(code);
   } catch {
     /* share payload missing or invalid */
+  }
+  // Metadata can come from any layer; list content prefers this-browser
+  // saves so edits survive closing the published site.
+  let saved = emptyMedia(code);
+  for (const layer of [shared, published, remote, local]) {
+    if (!layer) continue;
+    saved = {
+      ...saved,
+      code: layer.code || saved.code || code,
+      place: layer.place || saved.place || "",
+      passenger: layer.passenger || saved.passenger || "",
+      date: layer.date || saved.date || "",
+      memory: layer.memory || saved.memory || "",
+      ombreStart: layer.ombreStart || saved.ombreStart || DEFAULT_OMBRE.start,
+      ombreEnd: layer.ombreEnd || saved.ombreEnd || DEFAULT_OMBRE.end,
+      typeColor: layer.typeColor || saved.typeColor || DEFAULT_TYPE_COLOR,
+    };
+  }
+  const listSource = local || remote || published || shared;
+  if (listSource) {
+    saved.texts = listSource.texts || [];
+    saved.voices = listSource.voices || [];
+    saved.files = listSource.files || [];
   }
   return saved;
 }
@@ -865,7 +915,7 @@ function itemsFromSaved(saved) {
     items.push({
       kind: "voice",
       id: voice.id || itemId("v"),
-      src: voice.filename ? mediaSrc(saved.code, voice.filename) : "",
+      src: voice.url || (voice.filename ? mediaSrc(saved.code, voice.filename) : ""),
       type: voice.type || "audio/webm",
       title: voice.title || "",
       name: voice.name || voice.filename || "",
@@ -878,7 +928,7 @@ function itemsFromSaved(saved) {
       id: file.id || itemId("f"),
       name: file.name || "Attachment",
       type: file.type || "",
-      src: file.dataUrl || (file.filename ? mediaSrc(saved.code, file.filename) : ""),
+      src: file.url || file.dataUrl || (file.filename ? mediaSrc(saved.code, file.filename) : ""),
       blob: file.blob || null,
     });
   });
@@ -1254,6 +1304,9 @@ async function saveMemoryPage() {
     }, 1400);
   };
   setMemoryStatus("Saving…");
+  const texts = memoryItems.filter((item) => item.kind === "text" && String(item.body || "").trim());
+  const voices = memoryItems.filter((item) => item.kind === "voice");
+  const files = memoryItems.filter((item) => item.kind === "file");
   await ensureApi();
   if (apiAvailable) {
     try {
@@ -1264,6 +1317,11 @@ async function saveMemoryPage() {
       if (!response.ok) throw new Error("save failed");
       const saved = await response.json();
       memoryItems = itemsFromSaved(saved);
+      try {
+        await storeMediaLocally(currentMemoryCode, ticket, texts, voices, files);
+      } catch {
+        /* server copy is enough when local cache fails */
+      }
       await cacheShareRecord(ticket, memoryItems);
       renderMemoryList();
       markSaved();
@@ -1273,13 +1331,7 @@ async function saveMemoryPage() {
     }
   }
   try {
-    await storeMediaLocally(
-      currentMemoryCode,
-      ticket,
-      memoryItems.filter((item) => item.kind === "text" && String(item.body || "").trim()),
-      memoryItems.filter((item) => item.kind === "voice"),
-      memoryItems.filter((item) => item.kind === "file")
-    );
+    await storeMediaLocally(currentMemoryCode, ticket, texts, voices, files);
     await cacheShareRecord(ticket, memoryItems);
     markSaved();
   } catch {
@@ -1665,6 +1717,12 @@ function finishDesign() {
   draftDesign = cleanDesign(designShapes);
   renderEditorPattern();
   stashEditorDraft();
+  if (editingId || loadTickets().some((ticket) => ticket.code === editorCode)) {
+    persistTicketUpdate(editorCode, {
+      design: draftDesign,
+      designMode: draftDesignMode,
+    });
+  }
   location.hash = "#/new";
 }
 
@@ -2380,23 +2438,7 @@ function scheduleDraftSave() {
   if (suppressDraftSave) return;
   window.clearTimeout(draftSaveTimer);
   draftSaveTimer = window.setTimeout(() => {
-    try {
-      sessionStorage.setItem(
-        EDITOR_DRAFT_KEY,
-        JSON.stringify({
-          editingId,
-          editor: snapshotEditor(),
-          texts: draftItems
-            .filter((item) => item.kind === "text")
-            .map((item) => ({ id: item.id, body: item.body || "" })),
-        })
-      );
-    } catch {
-      /* private mode */
-    }
-    const hasContent = draftItems.some((item) => item.kind !== "text" || String(item.body || "").trim());
-    if (!hasContent) return;
-    saveDraftMedia(editorCode, snapshotEditor());
+    stashEditorDraft();
   }, 300);
 }
 
@@ -2888,6 +2930,7 @@ async function saveEditorTicket() {
     design: cleanDesign(draftDesign),
     designMode: draftDesignMode,
     code,
+    updatedAt: Date.now(),
   };
   const mediaSaved = await saveDraftMedia(code, ticket, true);
   if (!mediaSaved) {

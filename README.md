@@ -1,5 +1,15 @@
 # We All Have So Much in Common
 
+## Saving designs and voice memos on the published site
+
+Edits are kept in this browser (design, texts, voice memos) after you close the tab.
+
+To also save them on the server (so phones / other computers can load the same edits):
+
+1. In the Vercel project → **Storage** → create a **Blob** store and connect it to the project.
+2. Confirm `BLOB_READ_WRITE_TOKEN` appears under **Settings → Environment Variables**.
+3. Redeploy the site.
+
 ## Email on the published Vercel site
 
 Ticket emails are sent by the website itself (not your personal Mail app) through [Resend](https://resend.com).
