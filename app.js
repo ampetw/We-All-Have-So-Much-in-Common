@@ -2541,7 +2541,7 @@ function ticketCardMarkup(ticket) {
         <a class="community-menu-link" href="#/email/${encodeURIComponent(ticket.code)}">email ticket</a>
         <div class="community-print-wrap">
           <button type="button" class="community-menu-link" data-community-print="${escapeHtml(ticket.code)}">print ticket</button>
-          <span class="community-print-note" aria-hidden="true">Make sure the printer is set to 4x6 inches before printing</span>
+          <span class="community-print-note" aria-hidden="true">Make sure the printer is set to 100x150mm before printing</span>
         </div>
       </div>
     </div>
