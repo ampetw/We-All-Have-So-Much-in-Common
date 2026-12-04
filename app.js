@@ -1282,6 +1282,7 @@ function itemsFromSaved(saved) {
       type: normalizeAudioType(voice.type, voice.filename || voice.name),
       title: voice.title || "",
       name: voice.name || voice.filename || "",
+      filename: voice.filename || "",
       blob: voice.blob || null,
     });
   });
@@ -1406,12 +1407,23 @@ function appendVoicePlayer(row, item, items, editable) {
   audio.controls = false;
   audio.setAttribute("playsinline", "");
   audio.setAttribute("webkit-playsinline", "");
-  const src = item.src || (item.blob ? useObjectUrl(item.blob) : "");
-  const audioType = normalizeAudioType(item.type, item.name || item.src);
-  if (src) {
+  const storedVoice = item.filename || item.name || String(item.src || "").split("/").pop() || "";
+  const src = item.blob
+    ? useObjectUrl(item.blob)
+    : item.src || "";
+  const audioFallbacks = item.blob
+    ? [src]
+    : [...new Set([src, ...mediaSrcFallbacks(currentMemoryCode || editorCode, storedVoice)].filter(Boolean))];
+  const audioType = normalizeAudioType(item.type, item.name || item.src || storedVoice);
+  let audioAttempt = 0;
+  if (audioFallbacks[0]) {
     // Set src directly. Odd MIME labels like audio/mp4a-latm break iPhone.
-    audio.src = src;
+    audio.src = audioFallbacks[0];
     if (audioType) audio.setAttribute("type", audioType);
+    audio.addEventListener("error", () => {
+      audioAttempt += 1;
+      if (audioAttempt < audioFallbacks.length) audio.src = audioFallbacks[audioAttempt];
+    });
   }
   const wave = document.createElement("canvas");
   wave.className = "scan-wave";
