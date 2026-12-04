@@ -125,6 +125,7 @@ module.exports = async function handler(req, res) {
 
   const place = String(body.place || "").trim();
   const passenger = String(body.passenger || "").trim();
+  const ticketUrl = String(body.ticketUrl || "").trim();
   let filename = String(body.filename || "ticket-4x6.jpg").replace(/[^\w.\-]+/g, "-").slice(0, 80);
   if (!/\.jpe?g$/i.test(filename)) filename += ".jpg";
 
@@ -143,6 +144,7 @@ module.exports = async function handler(req, res) {
     ".",
     "",
     "The JPEG is attached.",
+    ticketUrl ? `\n\nOpen the ticket online:\n${ticketUrl}` : "",
   ].join("");
 
   const payload = { toAddr, from, subject, text, filename, imageBase64 };

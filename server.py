@@ -104,13 +104,23 @@ def valid_email(value: str) -> str | None:
     return address if address and EMAIL_RE.match(address) else None
 
 
-def send_ticket_email(to_addr: str, place: str, passenger: str, image: bytes, filename: str) -> str:
+def send_ticket_email(
+    to_addr: str,
+    place: str,
+    passenger: str,
+    image: bytes,
+    filename: str,
+    ticket_url: str = "",
+) -> str:
     subject = f"Ticket: {place or 'Memory'}"
     body = (
         f"Here is your 4x6 ticket"
         f"{f' for {place}' if place else ''}"
         f"{f' ({passenger})' if passenger else ''}."
+        f"\n\nThe JPEG is attached."
     )
+    if ticket_url:
+        body += f"\n\nOpen the ticket online:\n{ticket_url}"
     host = (os.environ.get("SMTP_HOST") or "").strip()
     if host:
         port = int(os.environ.get("SMTP_PORT") or "587")
@@ -345,6 +355,7 @@ class Handler(SimpleHTTPRequestHandler):
                 to_addr = valid_email(str(data.get("email") or ""))
                 place = str(data.get("place") or "").strip()
                 passenger = str(data.get("passenger") or "").strip()
+                ticket_url = str(data.get("ticketUrl") or "").strip()
                 filename = str(data.get("filename") or "ticket-4x6.jpg")
                 raw_b64 = str(data.get("imageBase64") or "")
                 if raw_b64.startswith("data:"):
@@ -357,6 +368,7 @@ class Handler(SimpleHTTPRequestHandler):
             else:
                 fields, files = parse_multipart(self.headers, body)
                 to_addr = valid_email((fields.get("email") or b"").decode("utf-8", errors="ignore"))
+                ticket_url = (fields.get("ticketUrl") or b"").decode("utf-8", errors="ignore").strip()
                 uploads = files.get("image") or []
                 if uploads:
                     filename, ctype, payload = uploads[0]
@@ -380,7 +392,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not safe_name.lower().endswith((".jpg", ".jpeg")):
                 safe_name += ".jpg"
             try:
-                method = send_ticket_email(to_addr, place, passenger, payload, safe_name)
+                method = send_ticket_email(to_addr, place, passenger, payload, safe_name, ticket_url)
             except Exception as exc:  # noqa: BLE001 - return the send failure to the page
                 self.send_json({"error": str(exc) or "Could not send the email."}, 500)
                 return

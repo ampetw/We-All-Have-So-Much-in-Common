@@ -1680,6 +1680,15 @@ a.ticket-qr {
   cursor: wait;
 }
 
+.email-hint {
+  margin: 0;
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--black) 55%, transparent);
+}
+
 .email-status {
   margin: 8px 0 0;
   font-family: var(--sans);

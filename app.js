@@ -1991,6 +1991,7 @@ async function deliverTicketByEmail(email, ticket, blob) {
       code: ticket.code || "",
       place: ticket.place || "",
       passenger: ticket.passenger || "",
+      ticketUrl: ticket.code ? ticketLink(ticket.code) : "",
       filename,
       imageBase64,
     }),
@@ -1999,7 +2000,7 @@ async function deliverTicketByEmail(email, ticket, blob) {
   if (!response.ok) {
     throw new Error(payload.error || "Could not send the email.");
   }
-  return `Sent to ${email}.`;
+  return `Sent to ${email}. Check spam if you don’t see it.`;
 }
 
 function bindEmail() {
