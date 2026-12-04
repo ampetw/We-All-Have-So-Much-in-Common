@@ -202,10 +202,8 @@ function rememberedShareEncoded(code) {
 function ticketLink(code) {
   const root = (apiAvailable ? shareOrigin : siteRoot()).replace(/\/$/, "");
   let url = `${root}/?m=${encodeURIComponent(code)}`;
-  if (!apiAvailable) {
-    const share = rememberedShareEncoded(code);
-    if (share && share.length <= QR_SHARE_MAX) url += `&s=${share}`;
-  }
+  const share = rememberedShareEncoded(code);
+  if (share && share.length <= QR_SHARE_MAX) url += `&s=${share}`;
   return url;
 }
 
@@ -487,12 +485,10 @@ function bindAddMedia() {
 }
 
 async function refreshEditorQr() {
-  if (!apiAvailable) {
-    try {
-      await cacheShareRecord(snapshotEditor(), draftItems);
-    } catch {
-      /* keep the previous share payload if caching fails */
-    }
+  try {
+    await cacheShareRecord(snapshotEditor(), draftItems);
+  } catch {
+    /* keep the previous share payload if caching fails */
   }
   const url = ticketLink(editorCode);
   if (editorQr) editorQr.href = url;
@@ -700,29 +696,48 @@ async function readShareMedia(code) {
   };
 }
 
+function mergeMediaRecords(base, extra) {
+  if (!extra) return base || emptyMedia("");
+  if (!base) return extra;
+  return {
+    code: base.code || extra.code || "",
+    place: base.place || extra.place || "",
+    passenger: base.passenger || extra.passenger || "",
+    date: base.date || extra.date || "",
+    memory: base.memory || extra.memory || "",
+    ombreStart: base.ombreStart || extra.ombreStart || DEFAULT_OMBRE.start,
+    ombreEnd: base.ombreEnd || extra.ombreEnd || DEFAULT_OMBRE.end,
+    typeColor: base.typeColor || extra.typeColor || DEFAULT_TYPE_COLOR,
+    texts: base.texts?.length ? base.texts : extra.texts || [],
+    voices: base.voices?.length ? base.voices : extra.voices || [],
+    files: base.files?.length ? base.files : extra.files || [],
+  };
+}
+
 async function fetchSavedMedia(code) {
   await ensureApi();
+  let saved = emptyMedia(code);
   if (apiAvailable) {
     try {
       const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`));
-      if (response.ok) return await response.json();
+      if (response.ok) saved = mergeMediaRecords(await response.json(), saved);
     } catch {
       /* use the copy saved in this browser */
     }
   }
   try {
     const local = await readLocalMedia(code);
-    if (local) return local;
+    if (local) saved = mergeMediaRecords(saved, local);
   } catch {
     /* nothing stored in this browser */
   }
   try {
     const shared = await readShareMedia(code);
-    if (shared) return shared;
+    if (shared) saved = mergeMediaRecords(saved, shared);
   } catch {
     /* share payload missing or invalid */
   }
-  return emptyMedia(code);
+  return saved;
 }
 
 function itemsFromSaved(saved) {
@@ -943,17 +958,27 @@ async function openMemoryPage(code, editable) {
   currentMemoryCode = code;
   memoryEditable = Boolean(editable);
   memoryView.classList.toggle("is-qr-scan", fromQr && !memoryEditable);
-  const saved = await fetchSavedMedia(code);
-  const ticket = findTicketByCode(code) || saved;
-  const published = loadTickets().some((item) => item.code === code);
-  applyMemoryChrome(ticket);
   memoryView.classList.toggle("is-editable", memoryEditable);
+  memoryView.classList.add("is-loading-media");
+  const published = loadTickets().some((item) => item.code === code);
   memoryEls.back.href = published ? "#/community" : "#/new";
   const previewBack = document.querySelector(".memory-preview-back");
   if (previewBack) previewBack.href = published ? "#/community" : "#/new";
   memoryEls.save.textContent = "Save";
-  setMemoryStatus("");
+  setMemoryStatus(fromQr || !editable ? "" : "");
+  memoryItems = [];
+  memoryEls.empty.hidden = false;
+  memoryEls.empty.textContent = "Loading…";
+  memoryEls.list.innerHTML = "";
+  const known = findTicketByCode(code);
+  if (known) applyMemoryChrome(known);
+  const saved = await fetchSavedMedia(code);
+  if (currentMemoryCode !== code) return;
+  const ticket = known || saved;
+  applyMemoryChrome(ticket);
   memoryItems = itemsFromSaved(saved);
+  memoryEls.empty.textContent = "Nothing saved on this ticket yet.";
+  memoryView.classList.remove("is-loading-media");
   renderMemoryList();
 }
 
@@ -1087,6 +1112,7 @@ async function saveMemoryPage() {
       if (!response.ok) throw new Error("save failed");
       const saved = await response.json();
       memoryItems = itemsFromSaved(saved);
+      await cacheShareRecord(ticket, memoryItems);
       renderMemoryList();
       markSaved();
       return;
@@ -1102,6 +1128,7 @@ async function saveMemoryPage() {
       memoryItems.filter((item) => item.kind === "voice"),
       memoryItems.filter((item) => item.kind === "file")
     );
+    await cacheShareRecord(ticket, memoryItems);
     markSaved();
   } catch {
     setMemoryStatus("Could not save the extras on this browser.");
@@ -1893,15 +1920,68 @@ function fitPlaceNames(root = document) {
   root.querySelectorAll(".ticket-place input, p.ticket-place, .scan-place, .memory-header h1").forEach(fitPlaceText);
 }
 
-async function ensureShareForCode(code) {
-  if (!code || apiAvailable || rememberedShareEncoded(code)) return;
-  const ticket = findTicketByCode(code);
-  if (!ticket) return;
+async function ensureMediaOnServer(code, ticket) {
+  await ensureApi();
+  if (!apiAvailable || !code) return;
+  const saved = await fetchSavedMedia(code);
+  const items = itemsFromSaved(saved);
+  const metaTicket = {
+    code,
+    place: ticket?.place || saved.place || "",
+    passenger: ticket?.passenger || saved.passenger || "",
+    date: ticket?.date || saved.date || "",
+    memory: ticket?.memory || saved.memory || "",
+    ombreStart: ticket?.ombreStart || saved.ombreStart || DEFAULT_OMBRE.start,
+    ombreEnd: ticket?.ombreEnd || saved.ombreEnd || DEFAULT_OMBRE.end,
+    typeColor: ticket?.typeColor || saved.typeColor || DEFAULT_TYPE_COLOR,
+  };
+  let remoteCount = -1;
   try {
-    const media = await fetchSavedMedia(code);
-    await cacheShareRecord(ticket, itemsFromSaved(media));
+    const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`));
+    if (response.ok) {
+      const remote = await response.json();
+      remoteCount =
+        (remote.texts || []).length + (remote.voices || []).length + (remote.files || []).length;
+    } else {
+      remoteCount = 0;
+    }
   } catch {
-    await cacheShareRecord(ticket, []);
+    remoteCount = 0;
+  }
+  const localCount = (saved.texts || []).length + (saved.voices || []).length + (saved.files || []).length;
+  if (remoteCount < 0) return;
+  if (remoteCount >= localCount && remoteCount > 0) return;
+  if (!localCount && remoteCount === 0) {
+    try {
+      await postMediaToApi(code, metaTicket, [], [], []);
+    } catch {
+      /* phone can still open the ticket shell from the share payload */
+    }
+    return;
+  }
+  await Promise.all(items.map((item) => (item.kind === "text" ? null : fileBlob(item))));
+  try {
+    await postMediaToApi(
+      code,
+      metaTicket,
+      items.filter((item) => item.kind === "text"),
+      items.filter((item) => item.kind === "voice"),
+      items.filter((item) => item.kind === "file")
+    );
+  } catch {
+    /* keep the local copy; QR share still carries short text */
+  }
+}
+
+async function ensureShareForCode(code) {
+  if (!code) return;
+  const ticket = findTicketByCode(code) || { code };
+  try {
+    await ensureMediaOnServer(code, ticket);
+    const media = await fetchSavedMedia(code);
+    await cacheShareRecord({ ...media, ...ticket, code }, itemsFromSaved(media));
+  } catch {
+    if (!rememberedShareEncoded(code)) await cacheShareRecord(ticket, []);
   }
 }
 
@@ -2203,22 +2283,18 @@ async function fileBlob(item) {
   }
 }
 
-async function saveDraftMedia(code, ticket, force = false) {
-  const texts = draftItems.filter((item) => item.kind === "text");
-  const voices = draftItems.filter((item) => item.kind === "voice");
-  const files = draftItems.filter((item) => item.kind === "file");
-  if (!texts.length && !voices.length && !files.length && !force) return true;
+async function postMediaToApi(code, ticket, texts, voices, files) {
   const payload = {
     code,
     place: ticket.place || "",
     passenger: ticket.passenger || "",
     date: ticket.date || "",
     memory: ticket.memory || "",
-    ombreStart: DEFAULT_OMBRE.start,
-    ombreEnd: DEFAULT_OMBRE.end,
-    typeColor: DEFAULT_TYPE_COLOR,
+    ombreStart: ticket.ombreStart || DEFAULT_OMBRE.start,
+    ombreEnd: ticket.ombreEnd || DEFAULT_OMBRE.end,
+    typeColor: ticket.typeColor || DEFAULT_TYPE_COLOR,
     texts: texts.map((item) => ({ id: item.id, body: String(item.body || "") })),
-    voices: voiceMeta(draftItems),
+    voices: voiceMeta(voices.map((item) => ({ ...item, kind: "voice" }))),
   };
   const data = new FormData();
   data.append("meta", JSON.stringify(payload));
@@ -2232,21 +2308,36 @@ async function saveDraftMedia(code, ticket, force = false) {
     if (!blob) continue;
     data.append(`file-${item.id}`, blob, item.name || "image");
   }
+  const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`), { method: "POST", body: data });
+  return response.ok;
+}
+
+async function saveDraftMedia(code, ticket, force = false) {
+  const texts = draftItems.filter((item) => item.kind === "text");
+  const voices = draftItems.filter((item) => item.kind === "voice");
+  const files = draftItems.filter((item) => item.kind === "file");
+  if (!texts.length && !voices.length && !files.length && !force) return true;
   await ensureApi();
+  let apiOk = false;
   if (apiAvailable) {
     try {
-      const response = await fetch(await apiUrl(`/api/media/${encodeURIComponent(code)}`), { method: "POST", body: data });
-      if (response.ok) return true;
+      apiOk = await postMediaToApi(code, ticket, texts, voices, files);
     } catch {
-      /* the published site has no ticket server */
+      apiOk = false;
     }
   }
   try {
     await storeMediaLocally(code, ticket, texts, voices, files);
-    return true;
   } catch {
-    return false;
+    if (!apiOk && (texts.length || voices.length || files.length)) return false;
   }
+  try {
+    await cacheShareRecord(ticket, draftItems);
+  } catch {
+    /* share payload is optional */
+  }
+  if (apiAvailable && (texts.length || voices.length || files.length) && !apiOk) return false;
+  return true;
 }
 
 function bindScanPreview() {
@@ -2502,15 +2593,15 @@ function cloneView(view) {
   return ghost;
 }
 
-function prepareView(viewName, parsed) {
+async function prepareView(viewName, parsed) {
   document.body.dataset.view = viewName;
   document.title = viewTitle(viewName);
   if (viewName === "community") renderCommunity();
   if (viewName === "ticket") renderTicketView(parsed.code);
   if (viewName === "email") renderEmailPage(parsed.code);
   if (viewName === "new") {
-    if (parsed.code) loadEditorTicket(parsed.code);
-    else if (!editorHasDraft()) restoreEditorDraft();
+    if (parsed.code) await loadEditorTicket(parsed.code);
+    else if (!editorHasDraft()) await restoreEditorDraft();
     requestAnimationFrame(() => {
       refreshEditorQr();
       renderEditorPattern();
@@ -2523,7 +2614,7 @@ function prepareView(viewName, parsed) {
     setDesignMode(draftDesignMode);
     renderDesignBoard();
   }
-  if (viewName === "memory") openMemoryPage(parsed.code, parsed.editable);
+  if (viewName === "memory") await openMemoryPage(parsed.code, parsed.editable);
   if (viewName === "print") renderPrintGrid();
 }
 
@@ -2570,7 +2661,7 @@ function slideViews(leaving, entering, viewName) {
   const timer = window.setTimeout(settle, 700);
 }
 
-function route() {
+async function route() {
   stopActiveMedia();
   settleMotion();
   const parsed = parseRoute();
@@ -2599,11 +2690,11 @@ function route() {
   const samePlace = nextKey === activeRouteKey;
 
   if (!previous || !next || previous === next && samePlace || samePlace || reduceMotion) {
-    prepareView(viewName, parsed);
     applyViewVisibility(viewName);
     activeViewName = viewName;
     activeRouteKey = nextKey;
     window.scrollTo(0, 0);
+    await prepareView(viewName, parsed);
     return;
   }
 
@@ -2616,7 +2707,7 @@ function route() {
     el.setAttribute("aria-hidden", "true");
     el.classList.remove("is-leaving", "is-entering");
   });
-  prepareView(viewName, parsed);
+  await prepareView(viewName, parsed);
   activeViewName = viewName;
   activeRouteKey = nextKey;
   slideViews(leaving, next, viewName);
@@ -2661,9 +2752,9 @@ async function saveEditorTicket() {
     designMode: draftDesignMode,
     code,
   };
-  const mediaSaved = await saveDraftMedia(code, ticket, existingIndex >= 0);
+  const mediaSaved = await saveDraftMedia(code, ticket, true);
   if (!mediaSaved) {
-    setScanStatus("Could not save the extras on this browser.");
+    setScanStatus("Could not save the extras. Keep the local server running, then try again.");
     return false;
   }
   await cacheShareRecord(ticket, draftItems);
