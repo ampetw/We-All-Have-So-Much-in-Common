@@ -199,8 +199,11 @@ function rememberedShareEncoded(code) {
   return encoded.length && encoded.length <= QR_SHARE_MAX ? encoded : "";
 }
 
+const PUBLIC_SITE = "https://ampetw.github.io/We-All-Have-So-Much-in-Common";
+
 function ticketLink(code) {
-  const root = (apiAvailable ? shareOrigin : siteRoot()).replace(/\/$/, "");
+  // Phone scans should open the published site, where media-data is hosted.
+  const root = (/github\.io$/i.test(location.hostname) ? siteRoot() : PUBLIC_SITE).replace(/\/$/, "");
   let url = `${root}/?m=${encodeURIComponent(code)}`;
   const share = rememberedShareEncoded(code);
   if (share && share.length <= QR_SHARE_MAX) url += `&s=${share}`;
@@ -572,7 +575,25 @@ function findTicketByCode(code) {
 }
 
 function mediaSrc(code, filename) {
-  return `${apiBase}/media/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
+  if (apiAvailable) {
+    return `${apiBase}/media/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
+  }
+  return new URL(
+    `media-data/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`,
+    `${siteRoot()}/`
+  ).href;
+}
+
+async function fetchStaticMedia(code) {
+  try {
+    const url = new URL(`media-data/${encodeURIComponent(code)}/meta.json`, `${siteRoot()}/`).href;
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data && typeof data === "object" ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 function emptyMedia(code) {
@@ -724,6 +745,12 @@ async function fetchSavedMedia(code) {
     } catch {
       /* use the copy saved in this browser */
     }
+  }
+  try {
+    const published = await fetchStaticMedia(code);
+    if (published) saved = mergeMediaRecords(saved, published);
+  } catch {
+    /* published media-data folder missing on this host */
   }
   try {
     const local = await readLocalMedia(code);

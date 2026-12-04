@@ -1,0 +1,18 @@
+{
+  "code": "testdemo1",
+  "place": "KUWAIT",
+  "passenger": "AMELIE",
+  "date": "11/17/2026",
+  "memory": "",
+  "ombreStart": "#e9ca30",
+  "ombreEnd": "#e4451a",
+  "typeColor": "#000000",
+  "texts": [
+    {
+      "id": "t1",
+      "body": "Hello from the server test."
+    }
+  ],
+  "voices": [],
+  "files": []
+}

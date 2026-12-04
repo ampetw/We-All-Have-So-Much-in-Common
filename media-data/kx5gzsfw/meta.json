@@ -1,0 +1,18 @@
+{
+  "code": "kx5gzsfw",
+  "place": "SEOUL",
+  "passenger": "AMELIE",
+  "date": "",
+  "memory": "",
+  "ombreStart": "#e9ca30",
+  "ombreEnd": "#e4451a",
+  "typeColor": "#000000",
+  "texts": [
+    {
+      "id": "t-test1",
+      "body": "hello preview note"
+    }
+  ],
+  "voices": [],
+  "files": []
+}
