@@ -349,21 +349,16 @@ async function syncTicketsCatalog() {
   const remote = await fetchRemoteTickets();
   const local = loadTickets();
 
-  // One shared catalog for local testing and GitHub Pages.
-  // Local server can publish updates; the published site only reads.
-  if (apiAvailable) {
-    const merged = mergeTicketLists(local, remote || []);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-    await publishTickets(merged);
-    return merged;
-  }
-
-  if (Array.isArray(remote) && remote.length) {
+  // Shared catalog is the source of truth on both local and GitHub Pages.
+  // Saving a ticket still publishes through saveTickets(); sync should not
+  // resurrect deleted tickets from an old localStorage copy.
+  if (Array.isArray(remote)) {
     const published = remote.map((ticket, index) => normalizeTicket(ticket, index));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(published));
     return published;
   }
 
+  if (local.length && apiAvailable) await publishTickets(local);
   return local;
 }
 
