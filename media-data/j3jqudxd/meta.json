@@ -9,6 +9,13 @@
   "typeColor": "#000000",
   "texts": [],
   "voices": [],
-  "files": [],
-  "savedAt": 1796403469454
+  "files": [
+    {
+      "id": "f-mx98fnhkfs6a",
+      "filename": "file-f-mx98fnhkfs6a-IMG_4393.jpg",
+      "name": "IMG_4393.jpg",
+      "type": "image/jpeg"
+    }
+  ],
+  "savedAt": 1796403796715
 }
