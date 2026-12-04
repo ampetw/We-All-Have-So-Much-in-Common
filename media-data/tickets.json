@@ -259,5 +259,74 @@
     ],
     "designMode": "pattern",
     "updatedAt": 1796418857530
+  },
+  {
+    "id": 4,
+    "place": "JAPAN",
+    "date": "06/15/2024",
+    "passenger": "SOPHIA",
+    "memory": "",
+    "ombreStart": "#e9ca30",
+    "ombreEnd": "#e4451a",
+    "typeColor": "#000000",
+    "code": "t47h6u4v",
+    "design": [
+      {
+        "id": "s-mx9idqwl7kuf",
+        "type": "triangle",
+        "x": 193.38873291015625,
+        "y": 185.70396423339844,
+        "w": 67.3604736328125,
+        "h": 65.6171875,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9ie30ahybt",
+        "type": "circle",
+        "x": 94.30326080322266,
+        "y": 100.44593048095703,
+        "w": 96,
+        "h": 96,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9ie73iaon8",
+        "type": "rectangle",
+        "x": 308.40220642089844,
+        "y": 116.36436462402344,
+        "w": 124.99942016601562,
+        "h": 18,
+        "rotation": -17.89632891826371
+      },
+      {
+        "id": "s-mx9iequ3vfoe",
+        "type": "rectangle",
+        "x": 118.40196228027344,
+        "y": 285.2418518066406,
+        "w": 161.6792117938233,
+        "h": 18,
+        "rotation": 10.127669562717385
+      },
+      {
+        "id": "s-mx9ier6nrke0",
+        "type": "rectangle",
+        "x": 280.09716796875,
+        "y": 278.7378234863281,
+        "w": 173.77564403588156,
+        "h": 18,
+        "rotation": -13.750102976290565
+      },
+      {
+        "id": "s-mx9ifwgqmgyv",
+        "type": "rectangle",
+        "x": 315.3611755371094,
+        "y": 140.20030212402344,
+        "w": 127.395263671875,
+        "h": 18,
+        "rotation": 0
+      }
+    ],
+    "designMode": "pattern",
+    "updatedAt": 1796420716313
   }
 ]
