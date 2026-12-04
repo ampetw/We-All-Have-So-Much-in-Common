@@ -2,6 +2,7 @@
   "name": "we-all-have-so-much-in-common",
   "private": true,
   "dependencies": {
-    "@vercel/blob": "^0.27.3"
+    "@vercel/blob": "^0.27.3",
+    "nodemailer": "^6.10.1"
   }
 }
