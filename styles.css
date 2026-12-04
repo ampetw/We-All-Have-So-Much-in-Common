@@ -1160,8 +1160,10 @@ p.scan-voice-label {
 
 .ticket-qr {
   grid-area: qr;
-  width: 18cqi;
-  height: 18cqi;
+  width: 22cqi;
+  height: 22cqi;
+  min-width: 88px;
+  min-height: 88px;
   margin: 0;
   padding: 0;
   background: var(--white);

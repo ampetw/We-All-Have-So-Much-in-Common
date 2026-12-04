@@ -202,12 +202,10 @@ function rememberedShareEncoded(code) {
 const PUBLIC_SITE = "https://ampetw.github.io/We-All-Have-So-Much-in-Common";
 
 function ticketLink(code) {
-  // Phone scans should open the published site, where media-data is hosted.
+  // Keep QR codes short and scannable. Media loads from media-data on the
+  // published site after scan — no need to pack a share payload into the QR.
   const root = (/github\.io$/i.test(location.hostname) ? siteRoot() : PUBLIC_SITE).replace(/\/$/, "");
-  let url = `${root}/?m=${encodeURIComponent(code)}`;
-  const share = rememberedShareEncoded(code);
-  if (share && share.length <= QR_SHARE_MAX) url += `&s=${share}`;
-  return url;
+  return `${root}/?m=${encodeURIComponent(code)}`;
 }
 
 let openedFromQr = false;
@@ -410,6 +408,12 @@ function tintQr(holder, color) {
       dest[i + 1] = g;
       dest[i + 2] = b;
       dest[i + 3] = 255;
+    } else {
+      // Keep quiet-zone / light modules opaque white so cameras can lock on.
+      dest[i] = 255;
+      dest[i + 1] = 255;
+      dest[i + 2] = 255;
+      dest[i + 3] = 255;
     }
   }
   ctx.putImageData(out, 0, 0);
@@ -423,8 +427,8 @@ function paintQr(holder, url, color) {
     const mount = document.createElement("div");
     new QRCode(mount, {
       text: url,
-      width: 160,
-      height: 160,
+      width: 200,
+      height: 200,
       colorDark: "#000000",
       colorLight: "#ffffff",
       correctLevel: QRCode.CorrectLevel.M,
@@ -2072,7 +2076,6 @@ async function ensureShareForCode(code) {
   if (!code) return;
   const ticket = findTicketByCode(code) || { code };
   try {
-    await ensureMediaOnServer(code, ticket);
     const media = await fetchSavedMedia(code);
     await cacheShareRecord({ ...media, ...ticket, code }, itemsFromSaved(media));
   } catch {
@@ -2086,7 +2089,8 @@ async function paintTicketQrs(root) {
     const holder = card.querySelector("[data-qr]");
     const code = card.dataset.code;
     if (!holder || !code) continue;
-    await ensureShareForCode(code);
+    // Clear any cached dense QR from older long share URLs.
+    qrPixels.delete(holder);
     paintQr(holder, ticketLink(code), card.style.getPropertyValue("--type-color").trim() || DEFAULT_TYPE_COLOR);
   }
   requestAnimationFrame(() => fitPlaceNames(root));
