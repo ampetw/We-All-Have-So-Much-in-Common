@@ -200,11 +200,37 @@ function rememberedShareEncoded(code) {
 
 const PUBLIC_SITE = "https://ampetw.github.io/We-All-Have-So-Much-in-Common";
 
+function isLocalHostName(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "0.0.0.0" ||
+    host.endsWith(".local")
+  );
+}
+
+function publicTicketOrigin() {
+  const candidates = [shareOrigin, siteRoot(), PUBLIC_SITE];
+  for (const value of candidates) {
+    const root = String(value || "").replace(/\/$/, "");
+    if (!root) continue;
+    try {
+      if (!isLocalHostName(new URL(root).hostname)) return root;
+    } catch {
+      /* ignore bad origin */
+    }
+  }
+  return PUBLIC_SITE.replace(/\/$/, "");
+}
+
 function ticketLink(code) {
-  // Keep QR codes short and scannable. Media loads from media-data on the
-  // published site after scan — no need to pack a share payload into the QR.
-  const root = (/github\.io$/i.test(location.hostname) ? siteRoot() : PUBLIC_SITE).replace(/\/$/, "");
-  return `${root}/?m=${encodeURIComponent(code)}`;
+  // QR opens the live site and carries a short share payload so place / date /
+  // passenger still show on a phone that has never saved that ticket locally.
+  const root = publicTicketOrigin();
+  const encoded = rememberedShareEncoded(code);
+  const share = encoded ? `&s=${encodeURIComponent(encoded)}` : "";
+  return `${root}/?m=${encodeURIComponent(code)}${share}`;
 }
 
 let openedFromQr = false;
@@ -689,6 +715,38 @@ function findTicketByCode(code) {
   }
 }
 
+function upsertTicketLocally(ticket) {
+  if (!ticket?.code) return;
+  const tickets = loadTickets();
+  const index = tickets.findIndex((item) => item.code === ticket.code);
+  const next = normalizeTicket({
+    ...(index >= 0 ? tickets[index] : {}),
+    ...ticket,
+    code: ticket.code,
+    updatedAt: Math.max(Number(ticket.updatedAt) || 0, Date.now()),
+  });
+  if (index >= 0) tickets[index] = next;
+  else tickets.push(next);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
+  return next;
+}
+
+async function hydrateTicketFromShare(code) {
+  if (!code || findTicketByCode(code)) return findTicketByCode(code);
+  const shared = await readShareMedia(code);
+  if (!shared) return null;
+  if (!(shared.place || shared.passenger || shared.date)) return null;
+  return upsertTicketLocally({
+    code,
+    place: shared.place || "",
+    passenger: shared.passenger || "",
+    date: shared.date || "",
+    typeColor: shared.typeColor || DEFAULT_TYPE_COLOR,
+    ombreStart: shared.ombreStart || DEFAULT_OMBRE.start,
+    ombreEnd: shared.ombreEnd || DEFAULT_OMBRE.end,
+  });
+}
+
 function mediaSrc(code, filename) {
   if (apiAvailable) {
     return `${apiBase}/media/${encodeURIComponent(code)}/${encodeURIComponent(filename)}`;
@@ -1171,11 +1229,14 @@ async function openMemoryPage(code, editable, fromCommunity = false) {
   memoryEls.empty.hidden = false;
   memoryEls.empty.textContent = "Loading…";
   memoryEls.list.innerHTML = "";
-  const known = findTicketByCode(code);
+  const known = (await hydrateTicketFromShare(code)) || findTicketByCode(code);
   if (known) applyMemoryChrome(known);
   const saved = await fetchSavedMedia(code);
   if (currentMemoryCode !== code) return;
   const ticket = known || saved;
+  if (!known && (ticket?.place || ticket?.passenger || ticket?.date)) {
+    upsertTicketLocally({ ...ticket, code });
+  }
   applyMemoryChrome(ticket);
   memoryItems = itemsFromSaved(saved);
   memoryEls.empty.textContent = "Nothing saved on this ticket yet.";
@@ -2180,7 +2241,8 @@ async function paintTicketQrs(root) {
     const holder = card.querySelector("[data-qr]");
     const code = card.dataset.code;
     if (!holder || !code) continue;
-    // Clear any cached dense QR from older long share URLs.
+    await ensureShareForCode(code);
+    // Clear any cached QR so the share payload is included for new tickets.
     qrPixels.delete(holder);
     paintQr(holder, ticketLink(code), card.style.getPropertyValue("--type-color").trim() || DEFAULT_TYPE_COLOR);
   }
