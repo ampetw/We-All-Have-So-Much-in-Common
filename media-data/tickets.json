@@ -480,7 +480,7 @@
     "id": 7,
     "place": "KNOX",
     "date": "12/04/2026",
-    "passenger": "JOANNA",
+    "passenger": "LILY CARTER",
     "memory": "",
     "ombreStart": "#e9ca30",
     "ombreEnd": "#e4451a",
@@ -552,7 +552,7 @@
       }
     ],
     "designMode": "pattern",
-    "updatedAt": 1796426784974
+    "updatedAt": 1796426804269
   },
   {
     "id": 8,
