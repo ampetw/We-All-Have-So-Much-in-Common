@@ -406,5 +406,74 @@
     ],
     "designMode": "symbol",
     "updatedAt": 1796422716083
+  },
+  {
+    "id": 6,
+    "place": "CRPHOTO",
+    "date": "11/28/2008",
+    "passenger": "CANDR",
+    "memory": "",
+    "ombreStart": "#e9ca30",
+    "ombreEnd": "#e4451a",
+    "typeColor": "#000000",
+    "code": "djz26h8c",
+    "design": [
+      {
+        "id": "s-mx9juzkfp58i",
+        "type": "triangle",
+        "x": 120,
+        "y": 130,
+        "w": 112,
+        "h": 100,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9jv0o8t3gm",
+        "type": "ellipse",
+        "x": 280,
+        "y": 130,
+        "w": 156,
+        "h": 78,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9jv1cacjjt",
+        "type": "rectangle",
+        "x": 200,
+        "y": 280,
+        "w": 150,
+        "h": 64,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9jv2m5up6z",
+        "type": "circle",
+        "x": 120,
+        "y": 280,
+        "w": 96,
+        "h": 96,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9jv2x98285",
+        "type": "circle",
+        "x": 280,
+        "y": 280,
+        "w": 96,
+        "h": 96,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9jv37f5dkf",
+        "type": "circle",
+        "x": 200,
+        "y": 130,
+        "w": 96,
+        "h": 96,
+        "rotation": 0
+      }
+    ],
+    "designMode": "symbol",
+    "updatedAt": 1796423024742
   }
 ]
