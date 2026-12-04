@@ -1,30 +1,4 @@
-const { list, put } = require("@vercel/blob");
-
-const TICKETS_PATH = "catalog/tickets.json";
-
-function storageReady() {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
-}
-
-async function readTickets() {
-  const { blobs } = await list({ prefix: "catalog/", limit: 100 });
-  const match = blobs.find((blob) => blob.pathname === TICKETS_PATH);
-  if (!match) return [];
-  const response = await fetch(match.url, { cache: "no-store" });
-  if (!response.ok) return [];
-  const data = await response.json();
-  return Array.isArray(data) ? data : [];
-}
-
-async function writeTickets(tickets) {
-  await put(TICKETS_PATH, JSON.stringify(tickets), {
-    access: "public",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    contentType: "application/json",
-    cacheControlMaxAge: 60,
-  });
-}
+const { storageReady, readTickets, writeTickets } = require("./lib/ticket-store");
 
 function readBody(req) {
   if (req.body != null) {
@@ -59,29 +33,35 @@ function readBody(req) {
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
-  if (!storageReady()) {
-    res.status(503).json({
-      error:
-        "Ticket storage is not configured yet. Add a Vercel Blob store and BLOB_READ_WRITE_TOKEN.",
-    });
-    return;
-  }
-
   try {
     if (req.method === "GET") {
-      res.status(200).json(await readTickets());
+      if (!storageReady()) {
+        res.status(404).json({ error: "storage unavailable" });
+        return;
+      }
+      const tickets = await readTickets();
+      res.status(200).json(Array.isArray(tickets) ? tickets : []);
       return;
     }
+
     if (req.method === "POST") {
+      if (!storageReady()) {
+        res.status(503).json({
+          error:
+            "Ticket storage is not configured. Add GITHUB_TOKEN in Vercel (repo Contents permission), then redeploy.",
+        });
+        return;
+      }
       const payload = await readBody(req);
       if (!Array.isArray(payload)) {
         res.status(400).json({ error: "tickets must be a list" });
         return;
       }
-      await writeTickets(payload);
-      res.status(200).json({ ok: true, count: payload.length });
+      const method = await writeTickets(payload);
+      res.status(200).json({ ok: true, count: payload.length, method });
       return;
     }
+
     res.status(405).json({ error: "Method not allowed" });
   } catch (error) {
     res.status(500).json({ error: error.message || "Ticket storage failed." });

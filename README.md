@@ -1,14 +1,20 @@
 # We All Have So Much in Common
 
-## Saving designs and voice memos on the published site
+## Saving tickets on the published Vercel site
 
-Edits are kept in this browser (design, texts, voice memos) after you close the tab.
+New tickets must be saved on the server or Community will only show them in the browser that created them.
 
-To also save them on the server (so phones / other computers can load the same edits):
+**Easiest: GitHub token**
 
-1. In the Vercel project → **Storage** → create a **Blob** store and connect it to the project.
-2. Confirm `BLOB_READ_WRITE_TOKEN` appears under **Settings → Environment Variables**.
-3. Redeploy the site.
+1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained token**
+2. Resource owner: your account · Repository: this repo only · Permissions: **Contents = Read and write**
+3. In Vercel → **Settings → Environment Variables**, add:
+   - `GITHUB_TOKEN` = that token
+4. Redeploy the site.
+
+Vercel already knows the repo name from the Git integration, so ticket saves update `media-data/tickets.json` and Community keeps them.
+
+**Optional:** a Vercel Blob store (`BLOB_READ_WRITE_TOKEN`) also works for ticket storage.
 
 ## Email on the published Vercel site
 

@@ -55,6 +55,7 @@ function siteRoot() {
 let shareOrigin = siteRoot();
 let apiBase = "";
 let apiAvailable = false;
+let storageAvailable = false;
 let apiReady = null;
 
 const SHARE_STORE_KEY = "wahsmic-shares-v1";
@@ -259,6 +260,7 @@ function ensureApi(force = false) {
   if (force) {
     apiReady = null;
     apiAvailable = false;
+    storageAvailable = false;
   }
   apiReady = (async () => {
     const bases = [""];
@@ -270,6 +272,7 @@ function ensureApi(force = false) {
         if (!data?.origin) continue;
         apiBase = base;
         apiAvailable = true;
+        storageAvailable = Boolean(data.storage);
         shareOrigin = String(data.origin).replace(/\/$/, "");
         return;
       } catch {
@@ -277,6 +280,7 @@ function ensureApi(force = false) {
       }
     }
     apiAvailable = false;
+    storageAvailable = false;
   })();
   return apiReady;
 }
@@ -299,6 +303,44 @@ function loadTickets() {
     return parsed.map(normalizeTicket);
   } catch {
     return [];
+  }
+}
+
+async function readTicketsBackup() {
+  try {
+    const db = await openMediaDb();
+    try {
+      return await new Promise((resolve, reject) => {
+        const request = db.transaction("tickets", "readonly").objectStore("tickets").get("__catalog__");
+        request.onsuccess = () => {
+          const value = request.result;
+          resolve(Array.isArray(value) ? value.map(normalizeTicket) : []);
+        };
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
+}
+
+async function writeTicketsBackup(tickets) {
+  try {
+    const db = await openMediaDb();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("tickets", "readwrite");
+        tx.objectStore("tickets").put(tickets, "__catalog__");
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    /* private mode / quota */
   }
 }
 
@@ -362,7 +404,7 @@ async function fetchRemoteTickets() {
 
 async function publishTickets(tickets) {
   await ensureApi();
-  if (!apiAvailable) return false;
+  if (!apiAvailable || !storageAvailable) return false;
   try {
     const response = await fetch(await apiUrl("/api/tickets"), {
       method: "POST",
@@ -375,25 +417,31 @@ async function publishTickets(tickets) {
   }
 }
 
-function saveTickets(tickets) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
-  return publishTickets(tickets);
+async function saveTickets(tickets) {
+  const normalized = tickets.map((ticket, index) => normalizeTicket(ticket, index));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+  await writeTicketsBackup(normalized);
+  const published = await publishTickets(normalized);
+  return published;
 }
 
 async function syncTicketsCatalog() {
   const remote = await fetchRemoteTickets();
-  const local = loadTickets();
+  const local = mergeTicketLists(loadTickets(), await readTicketsBackup());
 
   // Merge published catalog with tickets saved in this browser so the
   // live site keeps edits after the tab is closed.
   if (Array.isArray(remote)) {
     const merged = mergeTicketLists(local, remote);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-    if (apiAvailable) await publishTickets(merged);
+    await writeTicketsBackup(merged);
+    if (storageAvailable) await publishTickets(merged);
     return merged;
   }
 
-  if (local.length && apiAvailable) await publishTickets(local);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(local));
+  await writeTicketsBackup(local);
+  if (local.length && storageAvailable) await publishTickets(local);
   return local;
 }
 
@@ -408,8 +456,7 @@ function persistTicketUpdate(code, fields) {
     code: tickets[index].code || code,
     updatedAt: Date.now(),
   });
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
-  publishTickets(tickets);
+  saveTickets(tickets);
   return true;
 }
 
@@ -727,7 +774,7 @@ function upsertTicketLocally(ticket) {
   });
   if (index >= 0) tickets[index] = next;
   else tickets.push(next);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
+  saveTickets(tickets);
   return next;
 }
 
@@ -1933,7 +1980,7 @@ function bindDesign() {
   });
 }
 
-function printTicket(code) {
+async function printTicket(code) {
   const ticket = loadTickets().find((item) => item.code === code);
   if (!ticket) return;
   document.querySelectorAll(".print-sheet").forEach((node) => node.remove());
@@ -1948,7 +1995,7 @@ function printTicket(code) {
     >${ticketMarkup(ticket)}</div>
   `;
   document.body.appendChild(sheet);
-  paintTicketQrs(sheet);
+  await paintTicketQrs(sheet);
   fitPlaceNames(sheet);
   document.body.classList.add("is-printing");
   const cleanup = () => {
@@ -1982,10 +2029,16 @@ async function ticketJpegBlob(ticket) {
     >${ticketMarkup(ticket)}</div>
   `;
   document.body.appendChild(host);
-  paintTicketQrs(host);
+  await ensureShareForCode(ticket.code);
+  await paintTicketQrs(host);
   fitPlaceNames(host);
   await document.fonts?.ready;
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const qrCanvas = host.querySelector("[data-qr] canvas");
+  if (!qrCanvas) {
+    host.remove();
+    throw new Error("Could not draw the ticket QR code.");
+  }
   const node = host.querySelector(".ticket");
   if (!node || typeof html2canvas !== "function") {
     host.remove();
@@ -1996,6 +2049,26 @@ async function ticketJpegBlob(ticket) {
     scale: 2,
     useCORS: true,
     logging: false,
+    onclone: (clonedDoc, clonedTicket) => {
+      // html2canvas sometimes drops QR canvases; copy pixels into an <img>.
+      const liveQr = node.querySelector("[data-qr] canvas");
+      const cloneHolder = clonedTicket.querySelector("[data-qr]");
+      if (!liveQr || !cloneHolder) return;
+      try {
+        const image = clonedDoc.createElement("img");
+        image.src = liveQr.toDataURL("image/png");
+        image.width = liveQr.width;
+        image.height = liveQr.height;
+        image.alt = "";
+        image.style.width = "100%";
+        image.style.height = "100%";
+        image.style.display = "block";
+        cloneHolder.innerHTML = "";
+        cloneHolder.appendChild(image);
+      } catch {
+        /* keep the cloned canvas if data URL fails */
+      }
+    },
   });
   host.remove();
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
@@ -2026,7 +2099,7 @@ async function renderEmailPage(code) {
       style="--ombre-start: ${escapeHtml(ticket.ombreStart)}; --ombre-end: ${escapeHtml(ticket.ombreEnd)}; --type-color: ${escapeHtml(ticket.typeColor)}"
     >${ticketMarkup(ticket)}</div>
   `;
-  paintTicketQrs(preview);
+  await paintTicketQrs(preview);
   requestAnimationFrame(() => fitPlaceNames(preview));
 }
 
@@ -2975,9 +3048,13 @@ bindDateInputs();
 async function saveEditorTicket() {
   const place = placeStub.value.trim().toUpperCase();
   const passenger = passengerStub.value.trim().toUpperCase();
-  if (!place || !passenger) return false;
+  if (!place || !passenger) {
+    setScanStatus("Add a place and passenger name before saving.");
+    return false;
+  }
 
   stopDraftVoice();
+  setScanStatus("Saving ticket…");
   const code = editorCode;
   const tickets = loadTickets();
   const existingIndex = tickets.findIndex((item) => item.code === code || item.id === editingId);
@@ -3004,8 +3081,15 @@ async function saveEditorTicket() {
   if (existingIndex >= 0) tickets[existingIndex] = ticket;
   else tickets.push(ticket);
   await saveTickets(tickets);
-  const savedIndex = tickets.findIndex((item) => item.code === code);
+  const saved = loadTickets().find((item) => item.code === code);
+  if (!saved) {
+    setScanStatus("Ticket did not save in this browser. Try again.");
+    return false;
+  }
+  const ranked = communityTickets();
+  const savedIndex = ranked.findIndex((item) => item.code === code);
   communityPage = Math.floor(Math.max(0, savedIndex) / COMMUNITY_PAGE_SIZE);
+  setScanStatus("");
   resetEditor();
   return true;
 }
