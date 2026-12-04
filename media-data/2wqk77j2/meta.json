@@ -1,0 +1,26 @@
+{
+  "code": "2wqk77j2",
+  "place": "TRAVEL MEMO",
+  "passenger": "BONNIE",
+  "date": "12/02/2026",
+  "memory": "",
+  "ombreStart": "#e9ca30",
+  "ombreEnd": "#e4451a",
+  "typeColor": "#000000",
+  "texts": [
+    {
+      "id": "t-mx8ifmkconk3",
+      "body": "The beauty of traveling:"
+    }
+  ],
+  "voices": [
+    {
+      "id": "v-mx8imk49swku",
+      "filename": "voice-v-mx8imk49swku.webm",
+      "type": "audio/mp4",
+      "title": ""
+    }
+  ],
+  "files": [],
+  "savedAt": 1796363616520
+}
