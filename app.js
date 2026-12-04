@@ -290,8 +290,75 @@ function normalizeTicket(ticket, index) {
   };
 }
 
+function mergeTicketLists(local, remote) {
+  const byCode = new Map();
+  [...(remote || []), ...(local || [])].forEach((ticket, index) => {
+    const normalized = normalizeTicket(ticket, index);
+    if (!normalized.code) return;
+    const prev = byCode.get(normalized.code);
+    if (!prev || (normalized.id || 0) >= (prev.id || 0)) byCode.set(normalized.code, normalized);
+  });
+  return [...byCode.values()].sort((a, b) => (a.id || 0) - (b.id || 0));
+}
+
+async function fetchRemoteTickets() {
+  await ensureApi();
+  if (apiAvailable) {
+    try {
+      const response = await fetch(await apiUrl("/api/tickets"), { cache: "no-store" });
+      if (response.ok) {
+        const data = await response.json();
+        if (Array.isArray(data)) return data;
+      }
+    } catch {
+      /* fall through to the published file */
+    }
+  }
+  try {
+    const url = new URL("media-data/tickets.json", `${siteRoot()}/`).href;
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return Array.isArray(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function publishTickets(tickets) {
+  await ensureApi();
+  if (!apiAvailable) return false;
+  try {
+    const response = await fetch(await apiUrl("/api/tickets"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(tickets),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 function saveTickets(tickets) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
+  publishTickets(tickets);
+}
+
+async function syncTicketsCatalog() {
+  const remote = await fetchRemoteTickets();
+  const local = loadTickets();
+  if (!remote) {
+    if (local.length) await publishTickets(local);
+    return local;
+  }
+  const merged = mergeTicketLists(local, remote);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+  const remoteCodes = new Set(remote.map((ticket) => ticket.code));
+  const changed =
+    merged.length !== remote.length || merged.some((ticket) => !remoteCodes.has(ticket.code));
+  if (changed) await publishTickets(merged);
+  return merged;
 }
 
 function escapeHtml(value) {
@@ -2801,9 +2868,15 @@ form.addEventListener("submit", async (event) => {
 
 window.addEventListener("hashchange", route);
 absorbTicketQuery();
-loadShareOrigin().then(() => {
-  refreshEditorQr();
-  if (document.body.dataset.view === "community") renderCommunity();
-  if (document.body.dataset.view === "print") renderPrintGrid();
-});
+loadShareOrigin()
+  .then(() => syncTicketsCatalog())
+  .then(() => {
+    refreshEditorQr();
+    if (document.body.dataset.view === "community") renderCommunity();
+    if (document.body.dataset.view === "print") renderPrintGrid();
+    if (document.body.dataset.view === "email") {
+      const parsed = parseRoute();
+      if (parsed.code) renderEmailPage(parsed.code);
+    }
+  });
 route();

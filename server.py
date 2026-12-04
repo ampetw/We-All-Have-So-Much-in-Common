@@ -239,6 +239,19 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/origin":
             self.send_json({"origin": share_origin(), "local": f"http://127.0.0.1:{PORT}"})
             return True
+        if path == "/api/tickets":
+            tickets_path = DATA / "tickets.json"
+            if not tickets_path.exists():
+                self.send_json([])
+                return True
+            try:
+                payload = json.loads(tickets_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                payload = []
+            if not isinstance(payload, list):
+                payload = []
+            self.send_json(payload)
+            return True
         media_meta = re.match(r"^/api/media/([^/]+)/?$", path)
         if media_meta:
             code = safe_code(media_meta.group(1))
@@ -298,6 +311,20 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"error": "too large"}, 413)
             return
         body = self.rfile.read(length) if length else b""
+
+        if path == "/api/tickets":
+            try:
+                payload = json.loads(body.decode("utf-8") if body else "[]")
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self.send_json({"error": "invalid tickets"}, 400)
+                return
+            if not isinstance(payload, list):
+                self.send_json({"error": "tickets must be a list"}, 400)
+                return
+            DATA.mkdir(parents=True, exist_ok=True)
+            (DATA / "tickets.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            self.send_json({"ok": True, "count": len(payload)})
+            return
 
         if path == "/api/email-ticket":
             fields, files = parse_multipart(self.headers, body)
