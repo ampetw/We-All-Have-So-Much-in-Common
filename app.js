@@ -2736,28 +2736,68 @@ function setDraftVoiceButton(recording) {
   button.classList.toggle("is-recording", recording);
 }
 
+let draftVoiceStopPromise = null;
+
 function stopDraftVoice() {
-  if (draftRecorder && draftRecorder.state !== "inactive") {
-    try {
-      draftRecorder.stop();
-    } catch {
-      /* already stopped */
+  if (draftVoiceStopPromise) return draftVoiceStopPromise;
+  const recorder = draftRecorder;
+  if (!recorder || recorder.state === "inactive") {
+    draftRecorder = null;
+    if (draftStream) {
+      draftStream.getTracks().forEach((track) => track.stop());
+      draftStream = null;
     }
+    setDraftVoiceButton(false);
+    return Promise.resolve();
   }
-  draftRecorder = null;
-  if (draftStream) {
-    draftStream.getTracks().forEach((track) => track.stop());
-    draftStream = null;
-  }
-  setDraftVoiceButton(false);
+
+  draftVoiceStopPromise = new Promise((resolve) => {
+    const mimeType = recorder.mimeType || "";
+    const finish = () => {
+      draftVoiceStopPromise = null;
+      draftRecorder = null;
+      setDraftVoiceButton(false);
+      resolve();
+    };
+    recorder.addEventListener(
+      "stop",
+      async () => {
+        if (draftStream) {
+          draftStream.getTracks().forEach((track) => track.stop());
+          draftStream = null;
+        }
+        const chunks = recorder._wahsmicChunks || [];
+        const blob = new Blob(chunks, {
+          type: mimeType || chunks[0]?.type || "audio/webm",
+        });
+        try {
+          if (blob.size) {
+            await addPreparedVoice(draftItems, blob);
+            renderScanPreview();
+          }
+        } catch {
+          /* keep going so Save Ticket is not blocked forever */
+        } finally {
+          finish();
+        }
+      },
+      { once: true }
+    );
+    try {
+      recorder.stop();
+    } catch {
+      finish();
+    }
+  });
+  return draftVoiceStopPromise;
 }
 
 async function startDraftVoice() {
   if (draftRecorder && draftRecorder.state === "recording") {
-    stopDraftVoice();
+    await stopDraftVoice();
     return;
   }
-  stopDraftVoice();
+  await stopDraftVoice();
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     const file = await pickAudioFile();
     if (!file) return;
@@ -2772,18 +2812,10 @@ async function startDraftVoice() {
   const mimeType = types.find((type) => MediaRecorder.isTypeSupported(type)) || "";
   const chunks = [];
   draftRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  draftRecorder._wahsmicChunks = chunks;
   setDraftVoiceButton(true);
   draftRecorder.addEventListener("dataavailable", (event) => {
     if (event.data.size) chunks.push(event.data);
-  });
-  draftRecorder.addEventListener("stop", () => {
-    stream.getTracks().forEach((track) => track.stop());
-    if (draftStream === stream) draftStream = null;
-    setDraftVoiceButton(false);
-    const blob = new Blob(chunks, { type: draftRecorder?.mimeType || mimeType || chunks[0]?.type || "audio/webm" });
-    draftRecorder = null;
-    if (!blob.size) return;
-    addPreparedVoice(draftItems, blob).then(() => renderScanPreview());
   });
   draftRecorder.start();
 }
@@ -2896,7 +2928,6 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
       type: item.type || blob.type || "audio/webm",
       name: item.name || `${item.id}${audioExtensionFor(item.type, item.name)}`,
       title: item.title || "",
-      filename: `voice-${item.id}${audioExtensionFor(item.type || blob.type, item.name)}`,
     });
   }
 
@@ -2916,54 +2947,15 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
       blob: compressed.blob,
       type: compressed.type,
       name: compressed.name,
-      filename: `file-${item.id}-${String(compressed.name || "image")
-        .replace(/[^a-zA-Z0-9._-]+/g, "-")
-        .slice(0, 80)}`,
     });
   }
 
-  const totalBytes =
-    preparedVoices.reduce((sum, item) => sum + item.blob.size, 0) +
-    preparedFiles.reduce((sum, item) => sum + item.blob.size, 0);
-
-  const voiceMetaList = preparedVoices.map((item) => ({
-    id: item.id,
-    filename: item.filename,
-    type: item.type,
-    title: item.title || "",
-  }));
-  const fileMetaList = preparedFiles.map((item) => ({
-    id: item.id,
-    filename: item.filename,
-    name: item.name,
-    type: item.type,
-  }));
-
-  // Small enough: one request with everything.
-  if (totalBytes <= MAX_MEDIA_UPLOAD_BYTES) {
-    await postMediaForm(
-      code,
-      mediaTicketPayload(code, ticket, texts, {
-        mode: "replace",
-        voices: voiceMeta(voices.map((item) => ({ ...item, kind: "voice" }))),
-      }),
-      [
-        (data) => {
-          for (const item of preparedVoices) {
-            data.append(`voice-${item.id}`, item.blob, item.name);
-          }
-          for (const item of preparedFiles) {
-            data.append(`file-${item.id}`, item.blob, item.name);
-          }
-        },
-      ]
-    );
-    return true;
-  }
-
-  // Too large together: upload each binary, then finalize meta so counts stick.
+  // Always upload binaries one file at a time, then finalize meta using the
+  // filenames the server actually stored. This avoids Vercel body limits and
+  // prevents prune from deleting uploads after a client/server name mismatch.
+  const voiceMetaList = [];
   for (const item of preparedVoices) {
-    await postMediaForm(
+    const written = await postMediaForm(
       code,
       mediaTicketPayload(code, ticket, texts, {
         mode: "merge-file",
@@ -2971,9 +2963,20 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
       }),
       [(data) => data.append(`voice-${item.id}`, item.blob, item.name)]
     );
+    const savedVoice = (written.voices || []).find((entry) => entry.id === item.id);
+    if (!savedVoice?.filename) throw new Error("A voice memo did not save on the server.");
+    voiceMetaList.push({
+      id: savedVoice.id,
+      filename: savedVoice.filename,
+      type: savedVoice.type || item.type,
+      title: savedVoice.title || item.title || "",
+      ...(savedVoice.url ? { url: savedVoice.url } : {}),
+    });
   }
+
+  const fileMetaList = [];
   for (const item of preparedFiles) {
-    await postMediaForm(
+    const written = await postMediaForm(
       code,
       mediaTicketPayload(code, ticket, texts, {
         mode: "merge-file",
@@ -2981,8 +2984,18 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
       }),
       [(data) => data.append(`file-${item.id}`, item.blob, item.name)]
     );
+    const savedFile = (written.files || []).find((entry) => entry.id === item.id);
+    if (!savedFile?.filename) throw new Error("An image did not save on the server.");
+    fileMetaList.push({
+      id: savedFile.id,
+      filename: savedFile.filename,
+      name: savedFile.name || item.name,
+      type: savedFile.type || item.type,
+      ...(savedFile.url ? { url: savedFile.url } : {}),
+    });
   }
-  await postMediaForm(
+
+  const finalized = await postMediaForm(
     code,
     mediaTicketPayload(code, ticket, texts, {
       mode: "replace",
@@ -2990,6 +3003,15 @@ async function postMediaToApi(code, ticket, texts, voices, files) {
       files: fileMetaList,
     })
   );
+  if ((finalized.texts || []).length < texts.length) {
+    throw new Error("Ticket text did not save completely.");
+  }
+  if ((finalized.voices || []).length < preparedVoices.length) {
+    throw new Error("Voice memos did not save completely.");
+  }
+  if ((finalized.files || []).length < preparedFiles.length) {
+    throw new Error("Images did not save completely.");
+  }
   return true;
 }
 
@@ -3460,11 +3482,15 @@ async function saveEditorTicket() {
     return false;
   }
 
-  stopDraftVoice();
+  await stopDraftVoice();
   window.clearTimeout(draftSaveTimer);
   collectDraftTextBodies();
   setScanStatus("Saving ticket…");
   await ensureApi(true);
+  if (!apiAvailable || !storageAvailable) {
+    setScanStatus("Live saving is not available. Check GITHUB_TOKEN on Vercel, then try again.");
+    return false;
+  }
   const code = editorCode;
   const tickets = loadTickets();
   const existingIndex = tickets.findIndex((item) => item.code === code || item.id === editingId);

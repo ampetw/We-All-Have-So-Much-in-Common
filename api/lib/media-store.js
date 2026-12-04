@@ -127,32 +127,41 @@ async function putGithubFile(config, path, data, contentType) {
     ...githubHeaders(config.token),
     "Content-Type": "application/json",
   };
-  const current = await fetch(`${api}?ref=${encodeURIComponent(config.branch)}`, {
-    headers: githubHeaders(config.token),
-  });
-  let sha;
-  if (current.ok) {
-    const payload = await current.json();
-    sha = payload.sha;
-  } else if (current.status !== 404) {
-    throw new Error(`GitHub lookup failed (${current.status})`);
-  }
-  const body = {
-    message: `Update ${path} [skip vercel]`,
-    content: Buffer.isBuffer(data) ? data.toString("base64") : Buffer.from(String(data), "utf8").toString("base64"),
-    branch: config.branch,
-  };
-  if (sha) body.sha = sha;
-  const response = await fetch(api, {
-    method: "PUT",
-    headers,
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
+  const content = Buffer.isBuffer(data) ? data.toString("base64") : Buffer.from(String(data), "utf8").toString("base64");
+  let lastError = "GitHub write failed";
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const current = await fetch(`${api}?ref=${encodeURIComponent(config.branch)}`, {
+      headers: githubHeaders(config.token),
+    });
+    let sha;
+    if (current.ok) {
+      const payload = await current.json();
+      sha = payload.sha;
+    } else if (current.status !== 404) {
+      throw new Error(`GitHub lookup failed (${current.status})`);
+    }
+    const body = {
+      message: `Update ${path} [skip vercel]`,
+      content,
+      branch: config.branch,
+    };
+    if (sha) body.sha = sha;
+    const response = await fetch(api, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify(body),
+    });
+    if (response.ok) return { contentType };
     const detail = await response.json().catch(() => ({}));
-    throw new Error(detail.message || `GitHub write failed (${response.status}) for ${path}`);
+    lastError = detail.message || `GitHub write failed (${response.status}) for ${path}`;
+    // 409 = someone else updated the file; refresh SHA and retry.
+    if (response.status !== 409 && response.status !== 422) {
+      throw new Error(lastError);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)));
   }
-  return { contentType };
+  throw new Error(lastError);
 }
 
 async function clearGithubMedia(config, code) {
