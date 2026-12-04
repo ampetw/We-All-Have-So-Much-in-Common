@@ -1,0 +1,32 @@
+{
+  "code": "j3jqudxd",
+  "place": "BUSAN",
+  "passenger": "AMELIE",
+  "date": "07/01/2026",
+  "memory": "",
+  "ombreStart": "#e9ca30",
+  "ombreEnd": "#e4451a",
+  "typeColor": "#000000",
+  "texts": [
+    {
+      "id": "t-mx8ko0zqif5l",
+      "body": "A super fun trip and a relaxing time :)"
+    }
+  ],
+  "voices": [],
+  "files": [
+    {
+      "id": "f-mx8kqye240ul",
+      "filename": "file-f-mx8kqye240ul-IMG_4393.JPG",
+      "name": "IMG_4393.JPG",
+      "type": "image/jpeg"
+    },
+    {
+      "id": "f-mx8kryfjayp1",
+      "filename": "file-f-mx8kryfjayp1-IMG_4379.jpg",
+      "name": "IMG_4379.jpg",
+      "type": "image/jpeg"
+    }
+  ],
+  "savedAt": 1796364055132
+}
