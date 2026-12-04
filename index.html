@@ -10,7 +10,7 @@
         var last = path.split("/").pop();
         if (last && /\.[a-z0-9]+$/i.test(last)) path = path.slice(0, -last.length);
         if (path.charAt(path.length - 1) !== "/") path += "/";
-        path = path.replace(/m\/[^/]+\/(?:edit\/)?$/, "");
+        path = path.replace(/m\/[^/]+\/(?:edit|view)?\/?$/, "");
         var base = document.createElement("base");
         base.href = path || "/";
         document.head.appendChild(base);
@@ -277,10 +277,14 @@
       </section>
 
       <section id="email" class="view view-email" data-view="email" hidden>
-        <a class="back-link" href="#/community">Back</a>
+        <div class="page-top">
+          <a class="back-link" href="#/community">Back</a>
+        </div>
         <h1 class="email-title">Email Ticket</h1>
         <div class="email-layout">
-          <div class="email-preview" data-email-preview></div>
+          <div class="email-preview-fit">
+            <div class="email-preview" data-email-preview></div>
+          </div>
           <form class="email-form" data-email-form>
             <label class="email-label" for="email-address">Email</label>
             <input

@@ -1071,29 +1071,35 @@ function renderMemoryList() {
   memoryEls.empty.hidden = memoryItems.length > 0 || memoryEditable;
 }
 
-async function openMemoryPage(code, editable) {
-  const fromQr = openedFromQr;
+async function openMemoryPage(code, editable, fromCommunity = false) {
   openedFromQr = false;
   stopActiveMedia();
   forgetObjectUrls();
   currentMemoryCode = code;
   memoryEditable = Boolean(editable);
-  memoryView.classList.toggle("is-qr-scan", fromQr && !memoryEditable);
+  const communityView = Boolean(fromCommunity) && !memoryEditable;
+  // QR / public scan links are preview-only. Edit + Back only from Community.
+  memoryView.classList.toggle("is-community-view", communityView);
+  memoryView.classList.toggle("is-qr-scan", !communityView && !memoryEditable);
   memoryView.classList.toggle("is-editable", memoryEditable);
   memoryView.classList.add("is-loading-media");
   const published = loadTickets().some((item) => item.code === code);
   memoryEls.back.href = published ? "#/community" : "#/new";
+  const previewTop = document.querySelector(".memory-preview-top");
   const previewBack = document.querySelector(".memory-preview-back");
-  if (previewBack) previewBack.href = published ? "#/community" : "#/new";
   const editTicket = document.querySelector("[data-edit-ticket]");
+  if (previewTop) previewTop.hidden = !communityView;
+  if (previewBack) {
+    previewBack.hidden = !communityView;
+    previewBack.href = published ? "#/community" : "#/new";
+  }
   if (editTicket) {
-    // Community "view ticket" only — QR scans stay read-only.
-    const showEdit = !fromQr && !memoryEditable && published;
+    const showEdit = communityView && published;
     editTicket.hidden = !showEdit;
     editTicket.href = showEdit ? `#/edit/${encodeURIComponent(code)}` : "#/community";
   }
   memoryEls.save.textContent = "Save";
-  setMemoryStatus(fromQr || !editable ? "" : "");
+  setMemoryStatus("");
   memoryItems = [];
   memoryEls.empty.hidden = false;
   memoryEls.empty.textContent = "Loading…";
@@ -2135,7 +2141,7 @@ function ticketCardMarkup(ticket) {
         style="--ombre-start: ${escapeHtml(ticket.ombreStart)}; --ombre-end: ${escapeHtml(ticket.ombreEnd)}; --type-color: ${escapeHtml(ticket.typeColor)}"
       >${ticketMarkup(ticket)}</div>
       <div class="community-menu">
-        <a class="community-menu-link" href="#/m/${encodeURIComponent(ticket.code)}">view ticket</a>
+        <a class="community-menu-link" href="#/m/${encodeURIComponent(ticket.code)}/view">view ticket</a>
         <a class="community-menu-link" href="#/email/${encodeURIComponent(ticket.code)}">email ticket</a>
         <div class="community-print-wrap">
           <button type="button" class="community-menu-link" data-community-print="${escapeHtml(ticket.code)}">print ticket</button>
@@ -2628,21 +2634,25 @@ function resetEditor() {
 
 function parseRoute() {
   const path = (location.pathname.replace(/\/+$/, "") || "/");
-  const pathMatch = path.match(/(?:^|\/)m\/([^/]+)(?:\/(edit))?$/i);
+  const pathMatch = path.match(/(?:^|\/)m\/([^/]+)(?:\/(edit|view))?$/i);
   if (pathMatch) {
+    const mode = pathMatch[2] || "";
     return {
       view: "memory",
       code: decodeURIComponent(pathMatch[1]),
-      editable: pathMatch[2] === "edit",
+      editable: mode === "edit",
+      fromCommunity: mode === "view",
     };
   }
   const hash = (location.hash || "#/").replace(/^#/, "") || "/";
-  const memoryMatch = hash.match(/^\/m\/([^/?#]+)(?:\/(edit))?\/?$/);
+  const memoryMatch = hash.match(/^\/m\/([^/?#]+)(?:\/(edit|view))?\/?$/);
   if (memoryMatch) {
+    const mode = memoryMatch[2] || "";
     return {
       view: "memory",
       code: decodeURIComponent(memoryMatch[1]),
-      editable: memoryMatch[2] === "edit",
+      editable: mode === "edit",
+      fromCommunity: mode === "view",
     };
   }
   const ticketMatch = hash.match(/^\/ticket\/([^/?#]+)\/?$/);
@@ -2670,7 +2680,8 @@ let routeGeneration = 0;
 let settleRouteMotion = null;
 
 function routeKey(parsed) {
-  return `${parsed.view}:${parsed.code || ""}:${parsed.editable ? "edit" : ""}`;
+  const mode = parsed.editable ? "edit" : parsed.fromCommunity ? "view" : "";
+  return `${parsed.view}:${parsed.code || ""}:${mode}`;
 }
 
 function viewTitle(viewName) {
@@ -2744,7 +2755,7 @@ async function prepareView(viewName, parsed) {
     setDesignMode(draftDesignMode);
     renderDesignBoard();
   }
-  if (viewName === "memory") await openMemoryPage(parsed.code, parsed.editable);
+  if (viewName === "memory") await openMemoryPage(parsed.code, parsed.editable, parsed.fromCommunity);
   if (viewName === "print") renderPrintGrid();
 }
 

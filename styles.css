@@ -604,7 +604,7 @@ p.scan-voice-label {
 }
 
 .view-memory.is-qr-scan .scan-meta {
-  margin: clamp(14px, 3vw, 22px) 0 clamp(16px, 3vw, 26px);
+  margin: clamp(36px, 5vw, 56px) 0 clamp(16px, 3vw, 26px);
   gap: 12px clamp(12px, 3vw, 20px);
 }
 
@@ -1661,32 +1661,70 @@ a.ticket-qr {
 }
 
 .view-email {
+  height: 100dvh;
   min-height: 100dvh;
   padding: 0.5in;
   background: var(--cream);
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.view-email .page-top {
+  flex: none;
+  margin-bottom: 8px;
+}
+
+.view-email .back-link {
+  margin: 0;
 }
 
 .email-title {
+  flex: none;
   font-family: var(--sans);
   font-weight: 700;
-  font-size: clamp(48px, 5.5vw, 80px);
+  font-size: clamp(40px, 5vw, 72px);
   letter-spacing: -0.03em;
   line-height: 0.95;
   text-align: center;
-  margin: 0 0 28px;
+  margin: 0 0 clamp(16px, 2.5vh, 28px);
 }
 
 .email-layout {
+  flex: 1;
+  min-height: 0;
+  width: min(100%, 1180px);
+  margin: 0 auto;
   display: grid;
-  grid-template-columns: minmax(0, 260px) minmax(240px, 420px);
-  gap: 48px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+  gap: clamp(32px, 4.5vw, 72px);
+  align-items: stretch;
   justify-content: center;
+}
+
+.email-preview-fit {
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+}
+
+.email-preview {
+  width: min(100cqw, calc(100cqh * 4 / 6), 4.5in);
+  height: min(100cqh, calc(100cqw * 6 / 4));
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 4 / 6;
 }
 
 .email-preview .ticket {
   width: 100%;
+  height: 100%;
+  max-width: none;
   pointer-events: none;
 }
 
@@ -1694,8 +1732,11 @@ a.ticket-qr {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 14px;
-  padding-top: 8px;
+  justify-content: center;
+  align-self: center;
+  gap: 16px;
+  width: min(100%, 440px);
+  padding-top: 0;
 }
 
 .email-label {
@@ -1782,17 +1823,34 @@ a.ticket-qr {
 }
 
 @media (max-width: 900px) {
+  .view-email {
+    height: auto;
+    min-height: 100dvh;
+    overflow: auto;
+  }
+
   .email-layout {
     grid-template-columns: 1fr;
     justify-items: center;
+    align-content: start;
+    gap: 28px;
+  }
+
+  .email-preview-fit {
+    width: min(320px, 78vw);
+    height: auto;
+    aspect-ratio: 4 / 6;
+    container-type: size;
   }
 
   .email-preview {
-    width: min(260px, 70vw);
+    width: 100%;
+    height: 100%;
   }
 
   .email-form {
     width: min(420px, 100%);
+    padding-bottom: 24px;
   }
 }
 
@@ -1911,9 +1969,11 @@ a.ticket-qr {
   display: none;
 }
 
+.view-memory .memory-preview-top[hidden],
 .view-memory.is-editable .memory-preview-top,
-.view-memory.is-qr-scan .memory-preview-top {
-  display: none;
+.view-memory.is-qr-scan .memory-preview-top,
+.view-memory:not(.is-community-view) .memory-preview-top {
+  display: none !important;
 }
 
 .view-memory .memory-save {
@@ -1945,6 +2005,10 @@ a.ticket-qr {
   letter-spacing: 0.02em;
   line-height: 0.95;
   text-transform: uppercase;
+}
+
+.view-memory:not(.is-editable) .scan-meta {
+  margin-top: clamp(36px, 5vw, 56px);
 }
 
 .memory-meta {
@@ -2138,7 +2202,7 @@ a.ticket-qr {
   .view-memory.is-qr-scan .scan-meta {
     grid-template-columns: 1fr;
     gap: 14px;
-    margin: 16px 0 20px;
+    margin: 32px 0 20px;
   }
 
   .view-memory.is-qr-scan .scan-field span {
@@ -2223,7 +2287,7 @@ a.ticket-qr {
   }
 
   .view-memory.is-qr-scan .scan-meta {
-    margin: 12px 0 16px;
+    margin: 28px 0 16px;
     gap: 12px;
   }
 
@@ -2332,7 +2396,7 @@ a.ticket-qr {
   .view-memory.is-qr-scan .scan-meta {
     grid-template-columns: 1fr 1fr;
     gap: 10px 24px;
-    margin: 10px 0 14px;
+    margin: 24px 0 14px;
   }
 
   .view-memory.is-qr-scan .memory-list {
