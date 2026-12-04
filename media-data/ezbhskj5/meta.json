@@ -16,21 +16,21 @@
   "voices": [
     {
       "id": "v-sayville-2",
-      "filename": "voice.m4a",
-      "type": "audio/mp4",
+      "filename": "voice-v-sayville-2.m4a",
+      "type": "audio/mp4a-latm",
       "title": ""
     }
   ],
   "files": [
     {
       "id": "f-sayville-family",
-      "filename": "family.jpg",
+      "filename": "file-f-sayville-family-family.jpg",
       "name": "family.jpg",
       "type": "image/jpeg"
     },
     {
       "id": "f-sayville-extra",
-      "filename": "extra.png",
+      "filename": "file-f-sayville-extra-extra.png",
       "name": "extra.png",
       "type": "image/png"
     }

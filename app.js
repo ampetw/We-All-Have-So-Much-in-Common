@@ -1085,6 +1085,13 @@ async function openMemoryPage(code, editable) {
   memoryEls.back.href = published ? "#/community" : "#/new";
   const previewBack = document.querySelector(".memory-preview-back");
   if (previewBack) previewBack.href = published ? "#/community" : "#/new";
+  const editTicket = document.querySelector("[data-edit-ticket]");
+  if (editTicket) {
+    // Community "view ticket" only — QR scans stay read-only.
+    const showEdit = !fromQr && !memoryEditable && published;
+    editTicket.hidden = !showEdit;
+    editTicket.href = showEdit ? `#/edit/${encodeURIComponent(code)}` : "#/community";
+  }
   memoryEls.save.textContent = "Save";
   setMemoryStatus(fromQr || !editable ? "" : "");
   memoryItems = [];

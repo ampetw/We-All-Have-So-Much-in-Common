@@ -518,7 +518,8 @@ p.scan-voice-label {
   cursor: pointer;
 }
 
-.view-memory:not(.is-editable) {
+/* Community "view ticket" (not QR scan) */
+.view-memory:not(.is-editable):not(.is-qr-scan) {
   background: var(--cream);
   background-image: none;
   height: 100dvh;
@@ -529,7 +530,7 @@ p.scan-voice-label {
   padding: 0.5in;
 }
 
-.view-memory:not(.is-editable) .memory-card {
+.view-memory:not(.is-editable):not(.is-qr-scan) .memory-card {
   flex: 1;
   min-height: 0;
   width: 100%;
@@ -540,28 +541,113 @@ p.scan-voice-label {
   background: transparent;
 }
 
-.view-memory:not(.is-editable) .memory-list {
+.view-memory:not(.is-editable):not(.is-qr-scan) .memory-list {
   max-width: none;
 }
 
-.view-memory:not(.is-editable) .memory-preview-back {
+.view-memory:not(.is-editable):not(.is-qr-scan) .memory-preview-back,
+.view-memory:not(.is-editable):not(.is-qr-scan) .memory-edit-ticket {
   font-size: 56px;
 }
 
-.view-memory:not(.is-editable) .memory-card .memory-header h1 {
+.view-memory:not(.is-editable):not(.is-qr-scan) .memory-card .memory-header h1 {
   font-size: clamp(56px, 10cqi, 104px);
 }
 
-.view-memory:not(.is-editable) .scan-field span {
+.view-memory:not(.is-editable):not(.is-qr-scan) .scan-field span {
   font-size: 28px;
 }
 
-.view-memory:not(.is-editable) .scan-field p,
-.view-memory:not(.is-editable) .memory-item-text,
-.view-memory:not(.is-editable) .scan-voice-label,
-.view-memory:not(.is-editable) .memory-file-link,
-.view-memory:not(.is-editable) .memory-empty {
+.view-memory:not(.is-editable):not(.is-qr-scan) .scan-field p,
+.view-memory:not(.is-editable):not(.is-qr-scan) .memory-item-text,
+.view-memory:not(.is-editable):not(.is-qr-scan) .scan-voice-label,
+.view-memory:not(.is-editable):not(.is-qr-scan) .memory-file-link,
+.view-memory:not(.is-editable):not(.is-qr-scan) .memory-empty {
   font-size: 34px;
+}
+
+/* Phone QR scan landing page */
+.view-memory.is-qr-scan {
+  min-height: 100dvh;
+  height: auto;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: clamp(20px, 5vw, 48px);
+  background-image: linear-gradient(
+    90deg,
+    var(--ombre-start) 0%,
+    color-mix(in srgb, var(--ombre-start) 42%, var(--ombre-end)) 48%,
+    var(--ombre-end) 100%
+  );
+}
+
+.view-memory.is-qr-scan .memory-card {
+  flex: 1;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  border: 1.5px solid var(--black);
+  padding: clamp(18px, 4vw, 28px) clamp(16px, 3.5vw, 22px) clamp(22px, 4vw, 32px);
+  overflow: visible;
+  background: transparent;
+}
+
+.view-memory.is-qr-scan .memory-header {
+  margin: 0 0 clamp(16px, 3vw, 26px);
+}
+
+.view-memory.is-qr-scan .memory-header h1 {
+  font-size: clamp(32px, 10vw, 60px);
+  text-align: center;
+}
+
+.view-memory.is-qr-scan .scan-meta {
+  margin: clamp(14px, 3vw, 22px) 0 clamp(16px, 3vw, 26px);
+  gap: 12px clamp(12px, 3vw, 20px);
+}
+
+.view-memory.is-qr-scan .scan-field span {
+  font-size: clamp(12px, 3.2vw, 13px);
+}
+
+.view-memory.is-qr-scan .scan-field p,
+.view-memory.is-qr-scan .memory-item-text,
+.view-memory.is-qr-scan .scan-voice-label,
+.view-memory.is-qr-scan .memory-file-link,
+.view-memory.is-qr-scan .memory-empty {
+  font-size: clamp(15px, 4.2vw, 18px);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.view-memory.is-qr-scan .memory-list {
+  max-width: none;
+  gap: clamp(18px, 4vw, 32px);
+}
+
+.view-memory.is-qr-scan .memory-file-preview {
+  max-width: 100%;
+  max-height: min(42vh, 320px);
+}
+
+.view-memory.is-qr-scan .scan-wave {
+  width: min(72px, 22vw);
+  height: auto;
+  aspect-ratio: 72 / 48;
+}
+
+.view-memory.is-qr-scan .scan-voice {
+  gap: 12px;
+  align-items: center;
+}
+
+.view-memory.is-qr-scan .scan-play {
+  flex: none;
+  padding: 12px;
+  margin: -12px;
+  box-sizing: content-box;
 }
 
 .view-memory .scan-field p.is-empty {
@@ -1802,15 +1888,31 @@ a.ticket-qr {
   letter-spacing: -0.02em;
 }
 
+.memory-preview-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 8px;
+}
+
 .view-memory .memory-preview-back {
   display: block;
   width: max-content;
-  margin: 0 0 8px auto;
-  align-self: flex-end;
+  margin: 0 0 0 auto;
 }
 
-.view-memory.is-editable .memory-preview-back,
-.view-memory.is-qr-scan .memory-preview-back {
+.view-memory .memory-edit-ticket {
+  display: inline-block;
+  width: max-content;
+  margin: 0;
+}
+
+.view-memory .memory-edit-ticket[hidden] {
+  display: none;
+}
+
+.view-memory.is-editable .memory-preview-top,
+.view-memory.is-qr-scan .memory-preview-top {
   display: none;
 }
 
@@ -2008,13 +2110,14 @@ a.ticket-qr {
   }
 }
 
-/* iPhone */
-@media (max-width: 480px) {
-  .view-memory {
-    padding-top: max(0.5in, env(safe-area-inset-top));
-    padding-right: max(0.5in, env(safe-area-inset-right));
-    padding-bottom: max(0.5in, env(safe-area-inset-bottom));
-    padding-left: max(0.5in, env(safe-area-inset-left));
+/* Phone / QR scan */
+@media (max-width: 720px) {
+  .view-memory.is-qr-scan {
+    padding:
+      max(16px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(20px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
     background-image: linear-gradient(
       180deg,
       var(--ombre-start) 0%,
@@ -2023,11 +2126,117 @@ a.ticket-qr {
     );
   }
 
-  .view-memory:not(.is-editable) {
-    padding: max(0.5in, env(safe-area-inset-top)) max(0.5in, env(safe-area-inset-right))
-      max(0.5in, env(safe-area-inset-bottom)) max(0.5in, env(safe-area-inset-left));
+  .view-memory.is-qr-scan .memory-card {
+    max-width: none;
+    padding: 18px 16px 24px;
+  }
+
+  .view-memory.is-qr-scan .memory-header h1 {
+    font-size: clamp(28px, 11vw, 44px);
+  }
+
+  .view-memory.is-qr-scan .scan-meta {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin: 16px 0 20px;
+  }
+
+  .view-memory.is-qr-scan .scan-field span {
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+
+  .view-memory.is-qr-scan .scan-field p,
+  .view-memory.is-qr-scan .memory-item-text,
+  .view-memory.is-qr-scan .scan-voice-label,
+  .view-memory.is-qr-scan .memory-file-link,
+  .view-memory.is-qr-scan .memory-empty {
+    font-size: clamp(15px, 4.6vw, 17px);
+    line-height: 1.35;
+  }
+
+  .view-memory.is-qr-scan .memory-list {
+    gap: 22px;
+  }
+
+  .view-memory.is-qr-scan .memory-file-preview {
+    width: 100%;
+    max-height: min(38vh, 280px);
+  }
+
+  .view-memory.is-qr-scan .scan-image {
+    width: 100%;
+  }
+}
+
+/* iPhone */
+@media (max-width: 480px) {
+  .view-memory:not(.is-editable):not(.is-qr-scan) {
+    padding:
+      max(20px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(20px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
     background: var(--cream);
     background-image: none;
+  }
+
+  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-preview-back,
+  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-edit-ticket {
+    font-size: 36px;
+  }
+
+  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-card .memory-header h1 {
+    font-size: clamp(36px, 12vw, 56px);
+  }
+
+  .view-memory:not(.is-editable):not(.is-qr-scan) .scan-field span {
+    font-size: 18px;
+  }
+
+  .view-memory:not(.is-editable):not(.is-qr-scan) .scan-field p,
+  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-item-text,
+  .view-memory:not(.is-editable):not(.is-qr-scan) .scan-voice-label,
+  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-file-link,
+  .view-memory:not(.is-editable):not(.is-qr-scan) .memory-empty {
+    font-size: 20px;
+  }
+
+  .view-memory.is-qr-scan {
+    padding:
+      max(14px, env(safe-area-inset-top))
+      max(14px, env(safe-area-inset-right))
+      max(18px, env(safe-area-inset-bottom))
+      max(14px, env(safe-area-inset-left));
+  }
+
+  .view-memory.is-qr-scan .memory-card {
+    padding: 16px 14px 20px;
+  }
+
+  .view-memory.is-qr-scan .memory-header {
+    margin-bottom: 14px;
+  }
+
+  .view-memory.is-qr-scan .memory-header h1 {
+    font-size: clamp(26px, 12vw, 36px);
+  }
+
+  .view-memory.is-qr-scan .scan-meta {
+    margin: 12px 0 16px;
+    gap: 12px;
+  }
+
+  .view-memory.is-qr-scan .scan-field p,
+  .view-memory.is-qr-scan .memory-item-text,
+  .view-memory.is-qr-scan .scan-voice-label,
+  .view-memory.is-qr-scan .memory-file-link,
+  .view-memory.is-qr-scan .memory-empty {
+    font-size: 15px;
+  }
+
+  .view-memory.is-qr-scan .memory-list {
+    gap: 18px;
   }
 
   .view-memory .back-link,
@@ -2068,8 +2277,9 @@ a.ticket-qr {
     font-size: 16px;
     min-height: 4em;
   }
-
 }
+
+/* Narrow phones in landscape */
 
 @media (max-width: 720px) {
   .design-workspace {
@@ -2094,6 +2304,43 @@ a.ticket-qr {
 
   .memory-add {
     flex-direction: row;
+  }
+
+  .view-memory.is-qr-scan {
+    padding:
+      max(12px, env(safe-area-inset-top))
+      max(18px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom))
+      max(18px, env(safe-area-inset-left));
+    background-image: linear-gradient(
+      90deg,
+      var(--ombre-start) 0%,
+      color-mix(in srgb, var(--ombre-start) 42%, var(--ombre-end)) 48%,
+      var(--ombre-end) 100%
+    );
+  }
+
+  .view-memory.is-qr-scan .memory-card {
+    max-width: 720px;
+    padding: 14px 18px 18px;
+  }
+
+  .view-memory.is-qr-scan .memory-header h1 {
+    font-size: clamp(24px, 5vw, 34px);
+  }
+
+  .view-memory.is-qr-scan .scan-meta {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 24px;
+    margin: 10px 0 14px;
+  }
+
+  .view-memory.is-qr-scan .memory-list {
+    gap: 14px;
+  }
+
+  .view-memory.is-qr-scan .memory-file-preview {
+    max-height: min(46vh, 220px);
   }
 }
 
