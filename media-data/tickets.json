@@ -876,5 +876,65 @@
     ],
     "designMode": "pattern",
     "updatedAt": 1796427779986
+  },
+  {
+    "id": 14,
+    "place": "AMALFI ;)",
+    "date": "06/25/2024",
+    "passenger": "SAVANNAH",
+    "memory": "",
+    "ombreStart": "#e9ca30",
+    "ombreEnd": "#e4451a",
+    "typeColor": "#000000",
+    "code": "zdvxfhhe",
+    "design": [
+      {
+        "id": "s-mx9mxestn4nk",
+        "type": "square",
+        "x": 79.41079711914062,
+        "y": 77.50529479980469,
+        "w": 96,
+        "h": 96,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9mxl44vo7s",
+        "type": "circle",
+        "x": 237.06732177734375,
+        "y": 73.90198516845703,
+        "w": 96,
+        "h": 96,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9mxnncuz1q",
+        "type": "ellipse",
+        "x": 302.5316162109375,
+        "y": 179.8070831298828,
+        "w": 156,
+        "h": 78,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9mxolle57t",
+        "type": "rectangle",
+        "x": 140.5077362060547,
+        "y": 361.49755859375,
+        "w": 420.8873596191406,
+        "h": 64.2646484375,
+        "rotation": 0
+      },
+      {
+        "id": "s-mx9mxw924dct",
+        "type": "rectangle",
+        "x": 355.60076904296875,
+        "y": 259.14454650878906,
+        "w": 457.1016540527344,
+        "h": 55.795379638671875,
+        "rotation": 0
+      }
+    ],
+    "designMode": "symbol",
+    "updatedAt": 1796428177378
   }
 ]
